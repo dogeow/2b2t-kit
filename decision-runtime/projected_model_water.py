@@ -1,5 +1,6 @@
 """One original planar water-source repair, exact native receipts and stable full-path observations."""
 import time
+from uuid import UUID
 from pathlib import Path
 from material_plan import inventory_counts
 from kit_runtime.journal import write_json
@@ -62,15 +63,15 @@ def receipt(reply,identity,world,target):
         and a.get('unknown_outcome')is False and a.get('server_block_confirmed')is True
         and a.get('server_inventory_confirmed')is True and a.get('server_observed_state')==SOURCE)
 
-def place(c,target,support,face,key,model,out,*,minor_thermal=False,remote_calm_creeper=False):
+def place(c,target,support,face,key,model,out,*,minor_thermal=False,remote_calm_creeper=False,collector=None):
     if type(minor_thermal)is not bool or type(remote_calm_creeper)is not bool:raise ValueError('Construction options must be booleans')
     layout(model,target)
     from construction_thermal_scope import original_source_work
     with original_source_work(c,key,enabled=minor_thermal):
-        return _place(c,target,support,face,key,model,out,minor_thermal=minor_thermal,remote_calm_creeper=remote_calm_creeper)
+        return _place(c,target,support,face,key,model,out,minor_thermal=minor_thermal,remote_calm_creeper=remote_calm_creeper,collector=collector)
 
 
-def _place(c,target,support,face,key,model,out,*,minor_thermal=False,remote_calm_creeper=False,verify_flow=True):
+def _place(c,target,support,face,key,model,out,*,minor_thermal=False,remote_calm_creeper=False,verify_flow=True,collector=None):
     if type(verify_flow)is not bool:raise ValueError("Flow verification option must be boolean")
     out=Path(out);out.mkdir(parents=True,exist_ok=False);book={'pending':None,'dispatch_started':False,'complete':False,'automatic_retry_allowed':False};write_json(out/'progress.json',book)
     bounds,cells=layout(model,target);s=c.status();lease=s.get('supervision_lease')or{}
@@ -79,6 +80,18 @@ def _place(c,target,support,face,key,model,out,*,minor_thermal=False,remote_calm
     health=s.get('health',0)
     healthy=(isinstance(health,(int,float))and not isinstance(health,bool)and 19<=health<=20)if minor_thermal else health==20
     options={}
+    if collector is not None:
+        if s.get('model_water_collector_protocol') != 1:
+            raise RuntimeError('Host lacks the original collector cart pin')
+        if not isinstance(collector, dict) or set(collector) != {'tail', 'cart_uuid'}:
+            raise ValueError('Expected collector tail and cart UUID')
+        tail = collector['tail']
+        cart_uuid = collector['cart_uuid']
+        if (not isinstance(tail, (list, tuple)) or len(tail) != 3 or any(type(v) is not int for v in tail)
+                or cells.get(tuple(tail)) != 'Block{minecraft:water}[level=7]'
+                or not isinstance(cart_uuid, str) or str(UUID(cart_uuid)) != cart_uuid):
+            raise ValueError('Expected original level-7 tail and canonical cart UUID')
+        options['model_water_collector'] = {'tail': list(tail), 'cart_uuid': cart_uuid}
     if minor_thermal:options['model_water_minor_thermal']=True
     if remote_calm_creeper:options['model_water_remote_calm_creeper']=True
     if(s.get('projected_model_water_source_protocol')!=1 or not healthy or s.get('food',0)<18

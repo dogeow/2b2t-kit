@@ -4836,7 +4836,8 @@ public final class AutomationBridge {
         j.addProperty("projected_source_roof_protocol",1);
         j.addProperty("projected_bubble_column_protocol",1);
         j.addProperty("projected_smelter_bubble_column_protocol",1);
-        j.addProperty("projected_source_return_protocol",1);j.addProperty("projected_model_water_source_protocol",1);j.addProperty("model_water_construction_options_protocol",1);j.addProperty("projected_flow_source_drain_protocol",2);
+        j.addProperty("projected_source_return_protocol",1);j.addProperty("projected_model_water_source_protocol",1);
+        j.addProperty("model_water_collector_protocol",1);j.addProperty("model_water_construction_options_protocol",1);j.addProperty("projected_flow_source_drain_protocol",2);
         j.addProperty("model_water_hopper_support_protocol",1);
         j.addProperty("projected_trapdoor_waterlog_protocol",1);
         j.addProperty("projected_component_waterlog_protocol",1);

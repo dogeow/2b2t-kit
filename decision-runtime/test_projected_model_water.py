@@ -73,6 +73,19 @@ class ModelWaterTests(unittest.TestCase):
   for opts in [{'minor_thermal':True},{'remote_calm_creeper':True}]:
    with tempfile.TemporaryDirectory()as tmp:
     with self.assertRaisesRegex(RuntimeError,'Host lacks'):place(Client(),[10,68,20],[11,68,20],'west','k',m,Path(tmp)/'out',**opts)
+ def test_collector_pin_requires_host_support_and_a_real_level_seven_tail(self):
+  class Client:
+   world='w';task='t'
+   def __init__(self, supported):self.supported=supported
+   def status(self):return {'model_water_collector_protocol':int(self.supported)}
+   def checked(self,*args,**kw):raise AssertionError('No operation before valid collector pin')
+  m=self.model()
+  pin={'tail':[10,68,16],'cart_uuid':'00000000-0000-0003-0000-000000000004'}
+  with tempfile.TemporaryDirectory()as tmp:
+   with self.assertRaisesRegex(RuntimeError,'Host lacks the original collector cart pin'):
+    place(Client(False),[10,68,20],[10,67,20],'up','k',m,Path(tmp)/'old',collector=pin)
+   with self.assertRaisesRegex(ValueError,'original level-7 tail'):
+    place(Client(True),[10,68,20],[10,67,20],'up','k',m,Path(tmp)/'invalid',collector=pin)
  def test_construction_options_are_strict_booleans(self):
   class Client:
    def status(self):return {}

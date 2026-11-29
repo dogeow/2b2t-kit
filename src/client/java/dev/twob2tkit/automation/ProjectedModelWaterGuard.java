@@ -22,6 +22,7 @@ final class ProjectedModelWaterGuard {
  private static final dev.twob2tkit.runtime.engine.BorerMiningConfirmation PREDICTIONS=new dev.twob2tkit.runtime.engine.BorerMiningConfirmation();
  final ProjectedWaterFlowPolicy.Bounds bounds;private final BlockPos target,support;private final String placement;private final boolean tiered;
  private final boolean hopperSupport;
+ private final ModelWaterCollector collector;
  static boolean requested(JsonObject r){
   if(!r.has("projected_model_water_source"))return false;var v=r.get("projected_model_water_source");
   if(!v.isJsonPrimitive()||!v.getAsJsonPrimitive().isBoolean())throw new IllegalArgumentException("Model source flag must be boolean");return v.getAsBoolean();
@@ -48,6 +49,9 @@ final class ProjectedModelWaterGuard {
   if(!bounds.contains(new ProjectedWaterFlowPolicy.Cell(target.getX(),target.getY(),target.getZ())))throw new IllegalArgumentException("Source outside water bounds");
   this.target=target.immutable();support=ProjectedSourceColumnGuard.point(r.get("support"));placement=ProjectionLoadPolicy.text(r,"placement_key",8192);
   hopperSupport=option(r,"model_water_hopper_support");
+  collector=ModelWaterCollector.parse(r);
+  if(collector!=null&&(tiered||hopperSupport||!collector.inPlan(bounds,target)))
+   throw new IllegalArgumentException("Collector pin needs a planar original source and one downstream tail");
   if(hopperSupport&&(tiered||!support.above().equals(target)||!"up".equalsIgnoreCase(ProjectionLoadPolicy.text(r,"face",16))))
    throw new IllegalArgumentException("Hopper support must be directly below a planar source and clicked from above");
  }
@@ -73,7 +77,16 @@ final class ProjectedModelWaterGuard {
    if((before||!p.equals(target))&&PREDICTIONS.pending(c.level,p))throw new IllegalStateException("Unsettled prediction in original water region");
    if(model.getBlockState(p).is(Blocks.WATER)&&(!selected.contains(p)||!LitematicaAccess.inVisibleLayer(p)))throw new IllegalStateException("Original fluid path outside locked visible selection");
   }
-  String why=tiered?TieredModelWaterPlan.rejection(c.level,model,bounds,target,p->!c.level.getEntities(c.player,new AABB(p),e->e.isAlive()&&!(e instanceof ItemEntity)&&!(e instanceof ExperienceOrb)).isEmpty()):ModelWaterPlan.rejection(c.level,model,bounds,target,p->!c.level.getEntities(c.player,new AABB(p),e->e.isAlive()&&!(e instanceof ItemEntity)&&!(e instanceof ExperienceOrb)).isEmpty());
+  if(collector!=null&&!collector.hasOriginalStop(c.level,model))
+   throw new IllegalStateException("Original collector honey floor and open trapdoor changed");
+  if(collector!=null&&c.level.getEntities(c.player,new AABB(collector.tail()),
+          e->e.isAlive()&&collector.allows(collector.tail(),e)).size()!=1)
+   throw new IllegalStateException("Witnessed hopper cart is absent from the original collector stop");
+  java.util.function.Predicate<BlockPos> occupied=p->!c.level.getEntities(c.player,new AABB(p),
+          e->e.isAlive()&&!(e instanceof ItemEntity)&&!(e instanceof ExperienceOrb)
+              &&(collector==null||!collector.allows(p,e))).isEmpty();
+  String why=tiered?TieredModelWaterPlan.rejection(c.level,model,bounds,target,occupied)
+          :ModelWaterPlan.rejection(c.level,model,bounds,target,occupied);
   if(why!=null)throw new IllegalStateException(why);
  }
  static boolean shieldedWorkspace(Minecraft c,JsonObject r){
