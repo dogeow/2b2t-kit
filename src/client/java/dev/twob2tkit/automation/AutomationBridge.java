@@ -2808,19 +2808,27 @@ public final class AutomationBridge {
             if(dryPaving){dryPavingRequestGuard(c,r);dryPavingPlacementGuard(c,pos,face);dryPavingAckExpected(r);}
             if(terrainReplace)terrainReplacementGuard(c,r);
             boolean projectedSlab=ProjectedSlabPlacementGuard.requested(r);
+            boolean projectedRail=ProjectedStraightRailPlacement.requested(r);
+            boolean projectedObserver=ProjectedObserverPlacementGuard.requested(r);
+            boolean projectedPiston=ProjectedObserverPlacementGuard.pistonRequested(r);
+            boolean projectedFacing=projectedObserver||projectedPiston;
+            if(projectedPiston&&(projectedObserver||projectedSlab||dryPaving||terrainReplace||vanillaInput))
+                throw new IllegalArgumentException("Piston placement is an exclusive interaction");
+            if(projectedRail&&(projectedSlab||projectedFacing||dryPaving||terrainReplace||vanillaInput))
+                throw new IllegalArgumentException("Straight rail placement is an exclusive interaction");
             boolean slabOwned=currentMaterialRequest(c,r)&&guardArmed()&&pveOnly()&&!guardBusy&&!KitKeys.manualMovementDown(c);
-            var visible=projectedSlab?ProjectedSlabPlacementGuard.visible(c,r,pos,face,slabOwned)
+            var visible=projectedRail?ProjectedStraightRailPlacement.visible(c,pos,ProjectedStraightRailPlacement.require(c,r,pos,face,slabOwned))
+                :projectedSlab?ProjectedSlabPlacementGuard.visible(c,r,pos,face,slabOwned)
                 :BlockFaceTarget.visible(c,c.player.getEyePosition(),pos,face,c.player.blockInteractionRange());
             // The material client opens containers with a sword. That empty-hand-like
             // block use can target any visible face; placements still require the requested face.
             if(visible==null&&c.player.getMainHandItem().is(net.minecraft.world.item.Items.DIAMOND_SWORD))visible=BlockFaceTarget.visible(c,c.player.getEyePosition(),pos,null,c.player.blockInteractionRange());
             if(visible==null)throw new IllegalStateException("Target interaction face is occluded or out of reach");
             Vec3 aim=BlockFaceTarget.inside(visible);Direction usedFace=visible.getDirection();
-            boolean projectedObserver=ProjectedObserverPlacementGuard.requested(r);
             if(projectedObserver&&(dryPaving||terrainReplace))throw new IllegalArgumentException("Observer placement cannot combine terrain operations");
             if(vanillaInput&&(dryPaving||terrainReplace||projectedSlab||projectedObserver))throw new IllegalArgumentException("Normal gate input cannot combine placement exceptions");
             boolean observerOwned=currentMaterialRequest(c,r)&&guardArmed()&&pveOnly()&&!guardBusy&&!KitKeys.manualMovementDown(c);
-            var level=c.level;RotationAim.Look look=projectedObserver
+            var level=c.level;RotationAim.Look look=projectedFacing
                 ?ProjectedObserverPlacementGuard.require(c,r,pos,usedFace,observerOwned,null):RotationAim.lookAt(c.player,aim);
             active=r.deepCopy();op="rotation";phase="running";deadline=ticks+40;
             PlacementRotation.after(c,look.yaw(),look.pitch(),()->{
@@ -2829,7 +2837,12 @@ public final class AutomationBridge {
                     if(c.player.getEyePosition().distanceTo(aim)>c.player.blockInteractionRange())throw new IllegalStateException("Target moved out of reach");
                     var checkedHit=c.level.clip(new ClipContext(c.player.getEyePosition(),aim,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,c.player));
                     if(!BlockFaceTarget.matches(checkedHit,pos,usedFace))throw new IllegalStateException("Interaction became occluded while rotating");
-                    if(projectedObserver)ProjectedObserverPlacementGuard.require(c,r,pos,usedFace,
+                    if(projectedRail){
+                        var railShape=ProjectedStraightRailPlacement.require(c,r,pos,usedFace,
+                            currentMaterialRequest(c,r)&&guardArmed()&&pveOnly()&&!guardBusy&&!KitKeys.manualMovementDown(c));
+                        ProjectedStraightRailPlacement.verifyVanillaPrediction(c,pos,railShape,checkedHit);
+                    }
+                    if(projectedFacing)ProjectedObserverPlacementGuard.require(c,r,pos,usedFace,
                         currentMaterialRequest(c,r)&&guardArmed()&&pveOnly()&&!guardBusy&&!KitKeys.manualMovementDown(c),checkedHit);
                     if(projectedSlab)ProjectedSlabPlacementGuard.require(c,r,pos,usedFace,
                         currentMaterialRequest(c,r)&&guardArmed()&&pveOnly()&&!guardBusy&&!KitKeys.manualMovementDown(c),checkedHit);
@@ -2878,7 +2891,7 @@ public final class AutomationBridge {
                     else lastBlockInteractionObservation=BlockInteractionObservation.snapshot(interactionInput,interactionResult,c.level==null?"unavailable":state(c,pos));
                     if(vanillaInput)lastBlockInteractionObservation.add("client_swing_requested",com.google.gson.JsonNull.INSTANCE);else lastBlockInteractionObservation.addProperty("client_swing_requested",clientSwing);
                     if(!vanillaInput)lastBlockInteractionObservation.addProperty("vanilla_input_handler_returned",false);
-                    settle(r,processing?400:terrainReplace||dryPaving?80:projectedObserver||projectedSlab?40:8);
+                    settle(r,processing?400:terrainReplace||dryPaving?80:projectedFacing||projectedSlab?40:8);
                 }catch(Exception e){finish(c,"error",e.getMessage());}
             });
         }else if(command.equals("mine_block") || command.equals("recover_shulker")){
@@ -4806,10 +4819,13 @@ public final class AutomationBridge {
         j.addProperty("projected_bent_channel_protocol",1);
         j.addProperty("projected_bent_channel_seed_protocol",1);
         j.addProperty("projected_observer_place_protocol",1);
+        j.addProperty("projected_piston_place_protocol",1);
+        j.addProperty("projected_straight_rail_protocol",1);
         j.addProperty("projected_slab_place_protocol",1);
         j.addProperty("projected_source_roof_protocol",1);
         j.addProperty("projected_bubble_column_protocol",1);
         j.addProperty("projected_source_return_protocol",1);j.addProperty("projected_model_water_source_protocol",1);j.addProperty("model_water_construction_options_protocol",1);j.addProperty("projected_flow_source_drain_protocol",2);
+        j.addProperty("model_water_hopper_support_protocol",1);
         j.addProperty("projected_trapdoor_waterlog_protocol",1);
         j.addProperty("projected_floor_water_shield_protocol",1);
         j.addProperty("bucket_passive_observation_protocol",1);

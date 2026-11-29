@@ -23,6 +23,22 @@ class ModelWaterTests(unittest.TestCase):
   p=(10,67,20);m={'expected':[{'pos':list(p),'state':'Block{minecraft:water}[level=1]'}]};cells={(10,68,20):SOURCE}
   self.assertEqual([],floor_mismatches(m,cells,{p:SOURCE}))
   self.assertTrue(floor_mismatches(m,cells,{p:'Block{minecraft:lava}[level=0]'}))
+ def test_original_hopper_is_never_used_on_a_host_without_support(self):
+  hopper='Block{minecraft:hopper}[enabled=true,facing=down]'
+  m={'placement_key':'k','expected':[{'pos':[10,68,20],'state':SOURCE},
+       {'pos':[10,67,20],'state':hopper}]}
+  class Client:
+   world='w';task='t'
+   def status(self):return {'projected_model_water_source_protocol':1,'health':20,'food':20,'air_supply':300,
+      'guard_armed':True,'guard_pve_only':True,'supervision_lease':{'job_session':'t'},'projection_selection':{'key':'k'}}
+   def checked(self,op,**kw):
+    if op!='scan':raise AssertionError('Old host must never select or use the bucket')
+    return {'world_session':'w','phase':'done','scan_cells_read':2,'scan_total_cells':2,'scan_coherent':True,
+      'scan_predictions':{'complete':True,'pending_count':0},'time':1,
+      'blocks':[{'pos':[10,67,20],'state':hopper,'solid':False,'fluid':False,'block_entity':True}]}
+  with tempfile.TemporaryDirectory()as tmp:
+   with self.assertRaisesRegex(RuntimeError,'Host lacks original hopper support'):
+    place(Client(),[10,68,20],[10,67,20],'up','k',m,Path(tmp)/'out')
  def test_bad_floor_stops_before_tool_selection_or_bucket_dispatch(self):
   m={'placement_key':'k','expected':[{'pos':[10,68,20],'state':SOURCE},
        {'pos':[10,67,20],'state':'Block{minecraft:magma_block}'},

@@ -28,6 +28,14 @@ class ModelWaterPlanTest {
  }
  String reject(Grid[] g){return ModelWaterPlan.rejection(g[0],g[1],bounds,source,p->false);}
  @Test void originalShortAndLongChannelsAllowOnlyTheirOriginalSource(){for(int n:new int[]{2,3,5,8})assertNull(reject(channel(n,Blocks.COBBLESTONE.defaultBlockState())));}
+ @Test void originalHopperAnchorKeepsFacingAndRequiresTheLiveHopperEntity(){
+  var hopper=Blocks.HOPPER.defaultBlockState();
+  assertTrue(ProjectedModelWaterGuard.originalHopperSupport(hopper.setValue(HopperBlock.ENABLED,false),hopper,true));
+  assertFalse(ProjectedModelWaterGuard.originalHopperSupport(hopper.setValue(HopperBlock.FACING,Direction.WEST),hopper,true));
+  assertFalse(ProjectedModelWaterGuard.originalHopperSupport(hopper,hopper,false));
+  var chest=Blocks.CHEST.defaultBlockState();
+  assertFalse(ProjectedModelWaterGuard.originalHopperSupport(chest,chest,true));
+ }
  @Test void hopperWorkingEnabledBitDoesNotTurnAFluidBarrierIntoAnError(){
   var g=channel(5,Blocks.HOPPER.defaultBlockState());for(var p:new ArrayList<>(g[0].rows.keySet()))if(g[0].getBlockState(p).is(Blocks.HOPPER))g[0].rows.put(p,g[0].getBlockState(p).setValue(HopperBlock.ENABLED,false));assertNull(reject(g));
   g[0].rows.put(source.below(),Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING,Direction.EAST));assertNotNull(reject(g));

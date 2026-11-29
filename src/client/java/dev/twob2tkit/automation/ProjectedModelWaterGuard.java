@@ -13,12 +13,15 @@ import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.AABB;
 /** Source repair only inside a loaded original planar network; no arbitrary water placement. */
 final class ProjectedModelWaterGuard {
  private static final dev.twob2tkit.runtime.engine.BorerMiningConfirmation PREDICTIONS=new dev.twob2tkit.runtime.engine.BorerMiningConfirmation();
  final ProjectedWaterFlowPolicy.Bounds bounds;private final BlockPos target,support;private final String placement;private final boolean tiered;
+ private final boolean hopperSupport;
  static boolean requested(JsonObject r){
   if(!r.has("projected_model_water_source"))return false;var v=r.get("projected_model_water_source");
   if(!v.isJsonPrimitive()||!v.getAsJsonPrimitive().isBoolean())throw new IllegalArgumentException("Model source flag must be boolean");return v.getAsBoolean();
@@ -44,6 +47,13 @@ final class ProjectedModelWaterGuard {
   if(tiered?!TieredModelWaterPlan.bounds(bounds,target):!bounds.valid()||volume>4096||lo.getY()!=target.getY()-1||hi.getY()!=target.getY()+1)throw new IllegalArgumentException("Bounded original source region required");
   if(!bounds.contains(new ProjectedWaterFlowPolicy.Cell(target.getX(),target.getY(),target.getZ())))throw new IllegalArgumentException("Source outside water bounds");
   this.target=target.immutable();support=ProjectedSourceColumnGuard.point(r.get("support"));placement=ProjectionLoadPolicy.text(r,"placement_key",8192);
+  hopperSupport=option(r,"model_water_hopper_support");
+  if(hopperSupport&&(tiered||!support.above().equals(target)||!"up".equalsIgnoreCase(ProjectionLoadPolicy.text(r,"face",16))))
+   throw new IllegalArgumentException("Hopper support must be directly below a planar source and clicked from above");
+ }
+ static boolean originalHopperSupport(BlockState actual,BlockState expected,boolean hasHopperEntity){
+  return hasHopperEntity&&actual.is(Blocks.HOPPER)&&expected.is(Blocks.HOPPER)
+    &&actual.getFluidState().isEmpty()&&ModelWaterPlan.same(actual,expected);
  }
  static boolean loaded(Minecraft c,BlockPos p){return !c.level.isOutsideBuildHeight(p)&&c.level.getWorldBorder().isWithinBounds(p)&&LoadedServerChunkEvidence.isServerChunk(c.level,c.level.getChunkSource().getChunk(p.getX()>>4,p.getZ()>>4,ChunkStatus.FULL,false));}
  void require(Minecraft c,boolean before){
@@ -53,7 +63,11 @@ final class ProjectedModelWaterGuard {
   var state=c.level.getBlockState(target);
   if(c.level.getBlockEntity(target)!=null||(before?!(state.isAir()||state.is(Blocks.WATER)&&!ModelWaterPlan.source(state)):!state.is(Blocks.WATER)||!ModelWaterPlan.source(state)))throw new IllegalStateException("Exact missing/flowing original source or confirmed source required");
   var anchor=c.level.getBlockState(support);
-  if(!anchor.equals(model.getBlockState(support))||c.level.getBlockEntity(support)!=null||!anchor.getFluidState().isEmpty()||anchor.getBlock()instanceof LiquidBlockContainer||!anchor.isCollisionShapeFullBlock(c.level,support))throw new IllegalStateException("Original dry inert full support required");
+  var originalAnchor=model.getBlockState(support);
+  if(hopperSupport){
+   if(!originalHopperSupport(anchor,originalAnchor,c.level.getBlockEntity(support) instanceof HopperBlockEntity))
+    throw new IllegalStateException("Exact original hopper support required");
+  }else if(!anchor.equals(originalAnchor)||c.level.getBlockEntity(support)!=null||!anchor.getFluidState().isEmpty()||anchor.getBlock()instanceof LiquidBlockContainer||!anchor.isCollisionShapeFullBlock(c.level,support))throw new IllegalStateException("Original dry inert full support required");
   for(int x=bounds.min().x()-1;x<=bounds.max().x()+1;x++)for(int y=bounds.min().y();y<=bounds.max().y();y++)for(int z=bounds.min().z()-1;z<=bounds.max().z()+1;z++){
    var p=new BlockPos(x,y,z);if(!loaded(c,p))throw new IllegalStateException("Whole source region and regeneration halo need loaded server chunks");
    if((before||!p.equals(target))&&PREDICTIONS.pending(c.level,p))throw new IllegalStateException("Unsettled prediction in original water region");

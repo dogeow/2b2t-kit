@@ -86,12 +86,28 @@ def _place(c,target,support,face,key,model,out,*,minor_thermal=False,remote_calm
        or not s.get('guard_armed')or not s.get('guard_pve_only')or lease.get('job_session')!=c.task
        or model.get('placement_key')!=key or s.get('projection_selection',{}).get('key')!=key):raise RuntimeError('Healthy current guarded original-network owner required')
     lo=[min(target[i],support[i])for i in range(3)];hi=[max(target[i],support[i])for i in range(3)]
-    frame=c.checked('scan',min=lo,max=hi,details=True,include_predictions=True);write_json(out/'before.json',frame);rows={tuple(v['pos']):v for v in frame.get('blocks',[])}
-    if not coherent(frame,c.world,lo,hi):raise RuntimeError('Fresh source/support frame required')
+    for attempt in range(4):
+        frame = c.checked('scan', min=lo, max=hi, details=True, include_predictions=True)
+        write_json(out / f'source-support-{attempt}.json', frame)
+        if coherent(frame, c.world, lo, hi):
+            break
+    else:
+        raise RuntimeError('Fresh source/support frame required')
+    write_json(out / 'before.json', frame)
+    rows = {tuple(v['pos']): v for v in frame.get('blocks', [])}
     actual=rows.get(tuple(target),{}).get('state',AIR);anchor=rows.get(tuple(support),{})
     if actual==SOURCE:book.update(already_source_on_fresh_read=True,source_only_verified_by_read=True,full_flow_still_requires_observation=True);write_json(out/'progress.json',book);return book
     if actual!=AIR and not(actual.startswith('Block{minecraft:water}[level=')and actual!=SOURCE):raise RuntimeError('Original source cell is occupied')
-    if anchor.get('solid')is not True or anchor.get('fluid')is True or anchor.get('block_entity')is True:raise RuntimeError('Dry inert full support required')
+    anchor_state = anchor.get('state', AIR)
+    if anchor_state.startswith('Block{minecraft:hopper}'):
+        if s.get('model_water_hopper_support_protocol') != 1:
+            raise RuntimeError('Host lacks original hopper support; no bucket use sent')
+        if list(support) != [target[0], target[1] - 1, target[2]] or face.lower() != 'up':
+            raise RuntimeError('Original hopper support must be directly below the water source')
+        if anchor.get('block_entity') is not True or anchor.get('fluid') is not False:
+            raise RuntimeError('Dry hopper support with a block entity required')
+        options['model_water_hopper_support'] = True
+    elif anchor.get('solid')is not True or anchor.get('fluid')is True or anchor.get('block_entity')is True:raise RuntimeError('Dry inert full support required')
     floors=observe_original_floors(c,model,cells,out);write_json(out/'floor-preflight.json',floors)
     if floors['mismatches']:
         book['blocking_floor_cells']=floors['mismatches'];write_json(out/'progress.json',book)

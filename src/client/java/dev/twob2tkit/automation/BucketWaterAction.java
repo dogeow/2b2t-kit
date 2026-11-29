@@ -111,6 +111,7 @@ final class BucketWaterAction {
         if(modelWater&&!ProjectedBubblePolicy.exclusive(mode==BucketWaterPolicy.Mode.PLACE,column,drain,channel,sources,supply,bent,collect,waterlog,bubble,sourceReturn))throw new IllegalArgumentException("Model source mode is exclusive place-only");
         modelMinorThermal=ProjectedModelWaterGuard.option(request,"model_water_minor_thermal");
         ProjectedModelWaterGuard.option(request,"model_water_remote_calm_creeper");
+        ProjectedModelWaterGuard.option(request,"model_water_hopper_support");
         projectedModelWater=modelWater?new ProjectedModelWaterGuard(request,target):null;
         boolean flowDrain=ProjectedFlowCorrectionGuard.requested(request);
         if(flowDrain&&(mode!=BucketWaterPolicy.Mode.FILL||column||drain||channel||sources||supply||bent||collect||waterlog||bubble||sourceReturn||modelWater))throw new IllegalArgumentException("Extra flow source drain is an exclusive fill-only operation");
