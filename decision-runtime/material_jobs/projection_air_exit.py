@@ -28,7 +28,7 @@ def supported_door_leg(rows,start,target,low,high):
     return [center(point)for point in route]
 
 
-def plan_exit(rows, start, low, high, scan_low, scan_high):
+def plan_exit(rows, start, low, high, scan_low, scan_high, *, vertical_only=False):
     from .local_air_path import plan
     from .navigation import _below_vertical_start
     blocked = {tuple(row['pos']) for row in rows}
@@ -44,8 +44,12 @@ def plan_exit(rows, start, low, high, scan_low, scan_high):
                 and q[1] < scan_high[1] and q not in blocked
                 and (q[0], q[1]+1, q[2]) not in blocked)
     def outside(q):
+        if vertical_only:
+            return q[1] > high[1]+2 and all(low[i]<=q[i]<=high[i] for i in (0,2))
         return q[1] > high[1]+2 or any(q[i] < low[i]-1 or q[i] > high[i]+1 for i in (0, 2))
     if not clear(first):
+        if vertical_only:
+            return None
         raise JobBlocked('三维建筑出口起点不是已确认空气')
     queue = deque([first]); seen = {first}; end = None
     while queue:
@@ -57,12 +61,14 @@ def plan_exit(rows, start, low, high, scan_low, scan_high):
             if nxt not in seen and clear(nxt):
                 seen.add(nxt); queue.append(nxt)
     if end is None:
+        if vertical_only:
+            return None
         raise JobBlocked('建筑内没有已确认的三维空气出口，保留房屋结构')
     return plan(rows, start, [end[0]+.5,end[1]+.1,end[2]+.5], scan_low, scan_high,
                 max_straight=8, foot_offset=.1)
 
 
-def leave(client, state, *, max_straight=8):
+def leave(client, state, *, max_straight=8, vertical_only=False):
     if type(max_straight)is not int or not 1<=max_straight<=8:
         raise ValueError('Building exit legs must be one to eight blocks')
     from .navigation import _air_scan, settled_state
@@ -102,11 +108,15 @@ def leave(client, state, *, max_straight=8):
             raise JobBlocked('三维建筑退出当前位置已离开完整扫描范围')
         door = None
         try:
-            path = plan_exit(rows,fresh['pos'],low,high,scan_low,scan_high)
+            path = plan_exit(rows,fresh['pos'],low,high,scan_low,scan_high,vertical_only=vertical_only)
         except JobBlocked as error:
             if '三维空气出口' not in str(error):raise
             path,door = door_prefix(rows,fresh['pos'],low,high,scan_low,scan_high)
             if turn==4 or tuple(door) in visited:raise JobBlocked('建筑穿门退出超出有界范围')
+        if path is None:
+            book.update(no_ascent_found=True)
+            write_json(out/'route.json',book)
+            return False
         book['paths'].append(path);write_json(out/'route.json',book)
         for index, point in enumerate(path):
             actual = current()['pos']
@@ -145,7 +155,8 @@ def leave(client, state, *, max_straight=8):
         book['doors'].append(result);book['pending']=None;write_json(out/'route.json',book)
         visited.add(tuple(door))
     actual = current()['pos']
-    if not (actual[1]>high[1]+2 or any(actual[i]<low[i]-1 or actual[i]>high[i]+1 for i in (0,2))):
+    if not (actual[1]>high[1]+2 or (
+            not vertical_only and any(actual[i]<low[i]-1 or actual[i]>high[i]+1 for i in (0,2)))):
         raise JobBlocked('三维建筑出口实际位置仍在投影内')
     book.update(complete=True,actual=actual); write_json(out/'route.json',book)
     return True

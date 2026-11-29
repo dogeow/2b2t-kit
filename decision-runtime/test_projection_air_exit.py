@@ -75,6 +75,16 @@ class ProjectionAirExitTests(unittest.TestCase):
         self.assertTrue(any(p[1]>=5 for p in path))
         self.assertTrue(all(p[0]==1.5 and p[2]==1.5 for p in path))
 
+    def test_pit_escape_prefers_ascent_inside_footprint_over_nearby_side_exit(self):
+        args = ([.5, 1.2, .5], [0, 0, 0], [8, 4, 8], [-4, 0, -4], [12, 10, 12])
+        roof = [{'pos': [0, 3, 0], 'state': 'Block{minecraft:stone}'}]
+        path = plan_exit(roof, *args, vertical_only=True)
+        self.assertGreater(path[-1][1], 6)
+        self.assertTrue(all(0 <= path[-1][i] < 9 for i in (0, 2)))
+        full_roof = [{'pos': [x, 4, z], 'state': 'Block{minecraft:stone}'}
+                     for x in range(-4, 13) for z in range(-4, 13)]
+        self.assertIsNone(plan_exit(full_roof, *args, vertical_only=True))
+
     def test_two_block_corridor_keeps_headroom_after_native_vertical_settle(self):
         rows=[{'pos':[x,y,z]}for x in range(-1,7)for y in range(-1,4)for z in range(-1,2)
               if z!=0 or y not in(0,1)or x==-1]

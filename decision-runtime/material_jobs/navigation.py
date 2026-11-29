@@ -340,6 +340,17 @@ def leave_projection(client):
                 write_json(client.out/('exit-%d.json'%time.time_ns()),{'mode':'verified_open_sky_column',
                            'world_session':client.world,'from':p,'waypoints':[target],'actual':final,'confirmed':True})
                 return
+    # A horizontal exit at pit level can put the player under the rim.
+    # Try an observed route above the footprint before stepping outside it.
+    from .projection_air_exit import leave as leave_3d
+    fresh = settled_state(client)
+    if ((fresh.get('world_session'), fresh.get('control_revision'),
+         (fresh.get('projection_selection') or {}).get('key')) != scope
+            or math.dist(fresh['pos'], p) > .15):
+        raise JobBlocked('退出核验期间位置或投影改变')
+    if (fresh.get('flight') and min(high[i]-low[i] for i in (0,2)) >= 8
+            and leave_3d(client, fresh, vertical_only=True)):
+        return
     floor, head = math.floor(p[1]), math.floor(p[1]+1.8-1e-7)
     lo, hi = [low[0]-4, floor, low[2]-4], [high[0]+4, head, high[2]+4]
     if math.prod(hi[i]-lo[i]+1 for i in range(3)) > 50000:
@@ -352,7 +363,6 @@ def leave_projection(client):
             raise
         # Rooms may connect through stairs while this slice remains sealed.
         # No movement has been sent when the horizontal planner fails.
-        from .projection_air_exit import leave as leave_3d
         if leave_3d(client, settled_state(client)):
             return
         raise
