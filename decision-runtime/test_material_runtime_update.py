@@ -35,6 +35,12 @@ class RuntimeUpdateTest(unittest.TestCase):
         with self.assertRaises(JobBlocked):ensure(c,self.automation,self.out,bad)
         self.assertEqual(c.calls,[])
 
+    def test_date_build_revision_loads_once(self):
+        plan={**self.plan,'version':'2026.11.29.2'}
+        c=self.client(loaded='2026.11.29.1',after=plan['version'])
+        ensure(c,self.automation,self.out,plan)
+        self.assertEqual(c.calls,['runtime_reload'])
+
     def test_unknown_result_or_old_version_retains_evidence_without_retry(self):
         for phase,after in [('waiting','1.7.98'),('done','1.7.97')]:
             c=self.client(phase=phase,after=after)

@@ -2,6 +2,16 @@ package dev.twob2tkit.runtime.engine;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class GuardWeaponPolicyTest {
+ @Test void sidestepRequiresOneShortLevelMoveAndClearSweptSeparation(){
+  var swept=new net.minecraft.world.phys.AABB(0,0,0,1.6,1.8,.6);
+  assertTrue(GuardWeaponPolicy.safeSidestepDelta(new net.minecraft.world.phys.Vec3(1,0,0)));
+  assertFalse(GuardWeaponPolicy.safeSidestepDelta(new net.minecraft.world.phys.Vec3(1,0,1)));
+  assertFalse(GuardWeaponPolicy.safeSidestepDelta(new net.minecraft.world.phys.Vec3(0,-1,0)));
+  assertFalse(GuardWeaponPolicy.safeSidestepDelta(new net.minecraft.world.phys.Vec3(Double.NaN,0,0)));
+  assertTrue(GuardWeaponPolicy.safeSidestepSeparation(swept,new net.minecraft.world.phys.AABB(5.2,0,0,5.8,2,.6)));
+  assertFalse(GuardWeaponPolicy.safeSidestepSeparation(swept,new net.minecraft.world.phys.AABB(5.0,0,0,5.6,2,.6)));
+  assertFalse(GuardWeaponPolicy.safeSidestepSeparation(swept,new net.minecraft.world.phys.AABB(1,0,0,2,2,1)));
+ }
  @Test void distantHiddenOrdinaryWaterCreeperCannotBlockDryWorkButUnsafeEvidenceDoes(){
   assertTrue(GuardWeaponPolicy.harmlessSubmergedCreeper(true,true,true,true,false,false,false,12,2));
   assertFalse(GuardWeaponPolicy.harmlessSubmergedCreeper(false,true,true,true,false,false,false,20,8));

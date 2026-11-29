@@ -8,6 +8,7 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /** Target priority + bow trigger. Ballistics is shared with the host; never chases out of the shaft. */
@@ -42,6 +43,9 @@ final class BorerRangedCombat {
 	private final BorerBowViewGate viewGate = new BorerBowViewGate();
 	private int lookTick = Integer.MIN_VALUE, viewWaitTicks;
     private int riseRetryAfter,safetyRiseRetryAfter;
+    private Vec3 safetySidestep;
+    private int safetySidestepUntil;
+    private RotationAim.Look safetySidestepLook;
     private String lastRiseFailure = "";
 	private RotationAim.Look look;
 	private int previousSlot = -1, cooldown, blockedTicks, passiveTicks;
@@ -153,8 +157,19 @@ final class BorerRangedCombat {
             // a new rise every few ticks while another navigator waits below.
             if(safetyRise.active()&&escaping
                     &&clearWholeRise(c,Math.max(.25,safetyRise.target()-p.getY()))){
-                engine.pauseGuardMovement(c);escapeFlight.speed(.16);c.options.keyJump.setDown(true);
-                session.pause(p.tickCount);engine.mobs.raiseShield(c,p);
+                engine.pauseGuardMovement(c);
+                session.pause(p.tickCount);
+                try{
+                    escapeFlight.speed(.16);
+                }catch(BorerAreaFlightSession.Interrupted changed){
+                    // A stopped navigator or the user can change Flight while
+                    // separation is being verified. Keep defense in control.
+                    safetyRise.cancel();
+                    safetyDefenseAfterRiseFailure(c,"verification_flight_interrupted","确认安全高度时飞行设置发生变化");
+                    return true;
+                }
+                c.options.keyJump.setDown(true);
+                engine.mobs.raiseShield(c,p);
                 engine.status="继续当前安全升空目标，确认脱离后恢复施工";return true;
             }
             releaseControls(c);session.pause(p.tickCount);engine.mobs.raiseShield(c,p);
@@ -602,8 +617,11 @@ final class BorerRangedCombat {
         cancelDraw(c);releaseZombieMelee();rangedMode(true);engine.pauseGuardMovement(c);
         if(!clearWholeRise(c,rise)){
             logThreatEvidence(c,"safety-rise-blocked",near);
+            if(near!=null&&!missingRetreat&&!usableBow&&sidestepToClearRise(c,rise))return true;
             return safetyDefenseAfterRiseFailure(c,"safety_column_or_entity_blocked","当前整段升空身体或远离敌人的路线不安全");
         }
+        safetySidestep=null;
+        safetySidestepLook=null;
         try{
             // A prior occlusion peek owns a different Flight lease. Close it before borrowing this one.
             peek.close(c);
@@ -618,6 +636,61 @@ final class BorerRangedCombat {
         }catch(IllegalStateException unavailable){
             return safetyDefenseAfterRiseFailure(c,"safety_flight_failed","安全升空飞行设置未确认");
         }
+    }
+    private boolean sidestepToClearRise(Minecraft c,double rise){
+        var player=c.player;
+        if(player.getHealth()<20||player.getFoodData().getFoodLevel()<18
+            ||player.getAirSupply()<270||player.isInWater()||player.isInLava()||player.isOnFire())return false;
+        var origin=player.position();
+        var body=player.getBoundingBox();
+        if(safetySidestep==null){
+            for(var direction:net.minecraft.core.Direction.Plane.HORIZONTAL){
+                var destination=origin.add(direction.getStepX(),0,direction.getStepZ());
+                if(!clearSidestep(c,body,destination.subtract(origin),rise))continue;
+                safetySidestep=destination;
+                safetySidestepUntil=player.tickCount+25;
+                break;
+            }
+        }
+        if(safetySidestep==null||player.tickCount>=safetySidestepUntil
+            ||!clearSidestep(c,body,safetySidestep.subtract(origin),rise))return false;
+        try{
+            if(!escaping){
+                peek.close(c);
+                escapeFlight.prepare(c.gameDirectory.toPath().resolve("config/twob2tkit/guard-hover-flight.bak"));
+                if(escapeFlight.acquire(player)!=null)return false;
+                escaping=true;
+            }
+            var input=BorerFlyPath.input(origin,safetySidestep,player.getYRot());
+            if(!input.forward()||input.up()||input.down())return false;
+            escapeFlight.speed(Math.min(input.speed(),.06));
+            safetySidestepLook=new RotationAim.Look(input.yaw(),0);
+            RotationAim.apply(player,safetySidestepLook);
+            c.options.keyUp.setDown(true);
+            engine.status="头顶受阻，短距移到已确认可升空的位置，防护继续";
+            return true;
+        }catch(IllegalStateException unavailable){return false;}
+    }
+    private boolean clearSidestep(Minecraft c,AABB start,Vec3 delta,double rise){
+        if(!GuardWeaponPolicy.safeSidestepDelta(delta))return false;
+        AABB swept=start.expandTowards(delta);
+        if(!c.level.noCollision(c.player,swept)||!clearRiseFrom(c,rise,start.move(delta)))return false;
+        var min=net.minecraft.core.BlockPos.containing(swept.minX,swept.minY,swept.minZ);
+        var max=net.minecraft.core.BlockPos.containing(swept.maxX-1e-7,swept.maxY-1e-7,swept.maxZ-1e-7);
+        for(var cell:net.minecraft.core.BlockPos.betweenClosed(min,max)){
+            if(!safeAir(c,cell))return false;
+            var state=c.level.getBlockState(cell);
+            if(state.is(net.minecraft.world.level.block.Blocks.SWEET_BERRY_BUSH)
+                ||state.is(net.minecraft.world.level.block.Blocks.WITHER_ROSE))return false;
+        }
+        for(var entity:c.level.getEntities(c.player,swept.inflate(12))){
+            if(!(entity instanceof Enemy)||!entity.isAlive())continue;
+            if(!(entity instanceof LivingEntity mob)||c.level.getEntity(mob.getId())!=mob
+                ||!currentServerChunk(c,mob.blockPosition())||!ordinaryZombie(c.player,mob)
+                ||!mob.getMainHandItem().isEmpty()||!mob.getOffhandItem().isEmpty()
+                ||c.player.hasLineOfSight(mob)||!GuardWeaponPolicy.safeSidestepSeparation(swept,mob.getBoundingBox()))return false;
+        }
+        return true;
     }
     private boolean safetyDefenseAfterRiseFailure(Minecraft c,String code,String reason){
         safetyRiseRetryAfter=c.player.tickCount+40;
@@ -698,7 +771,12 @@ final class BorerRangedCombat {
 			look=new RotationAim.Look(yaw,12);lookTick=p.tickCount;RotationAim.apply(p,look);
 			c.options.keyDown.setDown(true);engine.mobs.raiseShield(c,p);engine.status="苦力怕近身，面向威胁后撤";return true;
 		}
-		if(flying)escapeFlight.hover();engine.mobs.raiseShield(c,p);engine.status="苦力怕逼近，撤离通道被挡，请立即接管";return true;
+        if(flying)try{escapeFlight.hover();}
+        catch(BorerAreaFlightSession.Interrupted changed){
+            releaseEscape(c);
+            engine.fileLog(c,"guard-creeper-hover-flight-interrupted "+changed.getMessage());
+        }
+        engine.mobs.raiseShield(c,p);engine.status="苦力怕逼近，撤离通道被挡，请立即接管";return true;
 	}
     private boolean onlyZombiesNearby(Minecraft c,java.util.List<LivingEntity> nearby){
         boolean found=false;
@@ -840,10 +918,13 @@ final class BorerRangedCombat {
         return true;
     }
     private boolean clearWholeRise(Minecraft c,double rise){
+        return c.player!=null&&clearRiseFrom(c,rise,c.player.getBoundingBox());
+    }
+    private boolean clearRiseFrom(Minecraft c,double rise,AABB base){
         if(c.player==null||c.level==null||!Double.isFinite(rise)||rise<0
             ||!GuardWeaponPolicy.finiteVector(c.player.position())||!GuardWeaponPolicy.finiteVector(c.player.getDeltaMovement())
             ||!GuardWeaponPolicy.finiteBox(c.player.getBoundingBox()))return false;
-        var swept=c.player.getBoundingBox().expandTowards(0,rise+.15,0);
+        var swept=base.expandTowards(0,rise+.15,0);
         if(!GuardWeaponPolicy.finiteBox(swept)||swept.maxY>=319||!c.level.noCollision(c.player,swept))return false;
         for(var pos:net.minecraft.core.BlockPos.betweenClosed(net.minecraft.core.BlockPos.containing(swept.minX,swept.minY,swept.minZ),
             net.minecraft.core.BlockPos.containing(swept.maxX-1e-7,swept.maxY-1e-7,swept.maxZ-1e-7)))if(!safeAir(c,pos))return false;
@@ -855,7 +936,7 @@ final class BorerRangedCombat {
             if(!currentServerChunk(c,entity.blockPosition()))return false;
             double radius=entity instanceof Creeper creeper?(creeper.isPowered()?12:6):
                 BorerThreats.isRangedCombatThreat(entity,c.player)?12:9;
-            if(!GuardWeaponPolicy.riseThreatClear(c.player.getBoundingBox(),swept,entity.getBoundingBox(),radius))return false;
+            if(!GuardWeaponPolicy.riseThreatClear(base,swept,entity.getBoundingBox(),radius))return false;
         }
         return true;
     }
@@ -911,6 +992,7 @@ final class BorerRangedCombat {
 		return s.getFluidState().isEmpty()&&!s.is(net.minecraft.world.level.block.Blocks.FIRE)&&!s.is(net.minecraft.world.level.block.Blocks.SOUL_FIRE)&&!s.is(net.minecraft.world.level.block.Blocks.COBWEB)&&!s.is(net.minecraft.world.level.block.Blocks.POWDER_SNOW);
 	}
 	private void releaseEscape(Minecraft c){
+		safetySidestep=null;safetySidestepLook=null;
 		if(!escaping)return;engine.pauseGuardMovement(c);
 		if(c.player!=null&&!c.player.onGround())escapeFlight.closeKeepingFlight();else escapeFlight.close();
 		escaping=false;escapeFlightFailed=false;hoverMelee=false;
@@ -1082,6 +1164,7 @@ final class BorerRangedCombat {
 	}
 	boolean reapply(Minecraft c) {
 		if(peek.active()){peek.reapply(c);return true;}
+		if(safetySidestepLook!=null&&c.player!=null&&c.gui.screen()==null){RotationAim.apply(c.player,safetySidestepLook);return true;}
 		if (visibleLook(c) == null) return false;
 		rangedMode(!hoverMelee && !creeperRetreat);
 		RotationAim.apply(c.player, look); return true;

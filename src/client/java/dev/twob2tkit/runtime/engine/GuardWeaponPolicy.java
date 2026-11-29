@@ -116,6 +116,13 @@ final class GuardWeaponPolicy {
         double closest=boxDistanceSquared(swept,mob);
         return closest>radius*radius||closest>=boxDistanceSquared(start,mob);
     }
+    static boolean safeSidestepDelta(Vec3 delta){
+        return finiteVector(delta)&&Math.abs(delta.y)<=.15
+            &&delta.horizontalDistanceSqr()<=1.1*1.1;
+    }
+    static boolean safeSidestepSeparation(AABB swept,AABB mob){
+        return finiteBox(swept)&&finiteBox(mob)&&boxDistanceSquared(swept,mob)>3.5*3.5;
+    }
     /** Completion stays latched until the trigger resets or the player descends. */
     static final class SafetyRise {
         private Object world;private double target=Double.NaN,highestFeet=Double.NaN;

@@ -61,13 +61,28 @@ class GuardRangedSafetyWiringTest {
             <directCallIndex("BorerRangedCombat","safetyRise","BorerAreaFlightSession","acquire"));
     }
     @Test void wholeRiseChecksEveryActualBodyCellAndCurrentDangerousEntitiesMovingAway()throws Exception{
-        var c=calls("BorerRangedCombat","clearWholeRise");
+        var wrapper=calls("BorerRangedCombat","clearWholeRise");
+        assertTrue(wrapper.containsAll(List.of("getBoundingBox","clearRiseFrom")));
+        var c=calls("BorerRangedCombat","clearRiseFrom");
         assertTrue(c.containsAll(List.of("noCollision","betweenClosed","safeAir","getEntities","getEntity",
             "level","isAlive","currentServerChunk","riseThreatClear","getBoundingBox","finiteVector","finiteBox","getDeltaMovement")));
         assertTrue(c.indexOf("finiteVector")<c.indexOf("betweenClosed"));
         assertTrue(c.indexOf("finiteBox")<c.indexOf("betweenClosed"));
         assertTrue(calls("GuardWeaponPolicy","riseThreatClear").containsAll(List.of("intersects","boxDistanceSquared","finiteBox")));
         assertTrue(calls("BorerRangedCombat","currentServerChunk").contains("isServerChunk"));
+    }
+    @Test void blockedAscentMayUseOnlyProvenNormalInputUnderGuard()throws Exception{
+        var rise=calls("BorerRangedCombat","safetyRise");
+        assertTrue(rise.indexOf("clearWholeRise")<rise.indexOf("sidestepToClearRise"));
+        var move=calls("BorerRangedCombat","sidestepToClearRise");
+        assertTrue(move.containsAll(List.of("clearSidestep","acquire","input","speed","apply","setDown")));
+        assertTrue(move.indexOf("clearSidestep")<move.indexOf("acquire"));
+        assertFalse(move.contains("attack"));
+        assertFalse(move.contains("setPos"));
+        assertFalse(move.contains("setDeltaMovement"));
+        var proof=calls("BorerRangedCombat","clearSidestep");
+        assertTrue(proof.containsAll(List.of("safeSidestepDelta","noCollision","clearRiseFrom","safeAir",
+            "currentServerChunk","ordinaryZombie","hasLineOfSight","safeSidestepSeparation")));
     }
     @Test void emptyAmmoRangedRetreatAlsoOutranksTheOrdinaryFoodPause()throws Exception{
         for(String name:List.of("safetyRise","hasImmediateHostileThreat")){
@@ -107,8 +122,25 @@ class GuardRangedSafetyWiringTest {
         }
         var c=calls("BorerRangedCombat","safetyRise");
         assertTrue(c.indexOf("setDown")<c.indexOf("attempted"));
-        var whole=calls("BorerRangedCombat","clearWholeRise");
+        var whole=calls("BorerRangedCombat","clearRiseFrom");
         assertTrue(whole.indexOf("boxDistanceSquared")<whole.indexOf("currentServerChunk"));
+    }
+    @Test void liveFlightInterruptionDuringSeparationCannotEscapeTheClientTick()throws Exception{
+        var tick=method("BorerRangedCombat","tick");
+        assertTrue(tick.tryCatchBlocks.stream().anyMatch(handler->{
+            if(!handler.type.endsWith("/BorerAreaFlightSession$Interrupted"))return false;
+            int start=tick.instructions.indexOf(handler.start),end=tick.instructions.indexOf(handler.end);
+            for(int i=start;i<end;i++){
+                if(tick.instructions.get(i) instanceof MethodInsnNode call
+                    &&call.owner.endsWith("/BorerAreaFlightSession")&&call.name.equals("speed")){
+                    for(var next=handler.handler.getNext();next!=null&&next.getOpcode()!=Opcodes.IRETURN;next=next.getNext()){
+                        if(next instanceof MethodInsnNode fallback&&fallback.name.equals("safetyDefenseAfterRiseFailure"))
+                            return true;
+                    }
+                }
+            }
+            return false;
+        }));
     }
 
 }

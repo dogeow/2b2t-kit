@@ -11,7 +11,7 @@ def validate(plan):
     if plan is None:return None
     if (not isinstance(plan,dict) or set(plan)!={'version','sha256'}
             or not isinstance(plan['version'],str)
-            or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',plan['version'])
+            or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?',plan['version'])
             or not isinstance(plan['sha256'],str)
             or not re.fullmatch(r'[0-9a-f]{64}',plan['sha256'])):
         raise ValueError('Explicit staged engine version and SHA256 are required')
