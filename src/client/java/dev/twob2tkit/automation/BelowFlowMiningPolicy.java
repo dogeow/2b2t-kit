@@ -7,6 +7,11 @@ final class BelowFlowMiningPolicy {
     enum Side { DOWN, UP, NORTH, SOUTH, EAST, WEST }
     enum Fluid { DRY, FLOWING_WATER, WATER_SOURCE, OTHER, UNKNOWN }
 
+    static boolean allowedCap(boolean ordinaryGlass, boolean whiteGlass,
+            boolean preserveSourceBelow, boolean originalSourceBelow) {
+        return ordinaryGlass || whiteGlass && preserveSourceBelow && originalSourceBelow;
+    }
+
     static String rejection(boolean owned,boolean healthyDry,boolean exactProjectedGlass,
             boolean silkPickReady,boolean protectsFooting,boolean exactBelowState,
             Map<Side,Fluid> neighbors) {

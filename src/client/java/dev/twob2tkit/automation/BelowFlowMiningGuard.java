@@ -32,11 +32,17 @@ final class BelowFlowMiningGuard {
         var selection=LitematicaAccess.lockedBuildSelection();
         var schematic=LitematicaAccess.schematicWorld();
         var actual=c.level.getBlockState(target);
+        var goal=schematic==null?Blocks.AIR.defaultBlockState():schematic.getBlockState(target);
+        boolean preserveSource=preserveSourceRequested(r);
+        var water=Blocks.WATER.defaultBlockState();
+        boolean originalSource=schematic!=null&&selection.contains(target.below())
+            &&LitematicaAccess.inVisibleLayer(target.below())&&schematic.getBlockState(target.below()).equals(water)
+            &&text(r,"expected_below_state").equals(water.toString());
         boolean projected=selection.key().equals(text(r,"placement_key"))&&selection.contains(target)
             &&LitematicaAccess.inVisibleLayer(target)&&LitematicaAccess.loadingReason(selection).isEmpty()
-            &&schematic!=null&&schematic.getBlockState(target).is(Blocks.GLASS)
-            &&text(r,"expected_state").equals(Blocks.GLASS.defaultBlockState().toString())
-            &&(actual.is(Blocks.GLASS)||started&&actual.isAir())&&c.level.getBlockEntity(target)==null;
+            &&BelowFlowMiningPolicy.allowedCap(goal.is(Blocks.GLASS),goal.is(Blocks.STAINED_GLASS.white()),preserveSource,originalSource)
+            &&text(r,"expected_state").equals(goal.toString())
+            &&(actual.equals(goal)||started&&actual.isAir())&&c.level.getBlockEntity(target)==null;
         var held=c.player.getMainHandItem();
         boolean tool=silk&&held.is(ItemTags.PICKAXES)&&held.isDamageableItem()
             &&held.getMaxDamage()-held.getDamageValue()>=(started?1:33)
@@ -60,7 +66,7 @@ final class BelowFlowMiningGuard {
         boolean footing=c.player.onGround()&&(c.player.blockPosition().equals(target)||c.player.blockPosition().below().equals(target));
         var rejection=BelowFlowMiningPolicy.rejection(owned,healthy,projected,tool,footing,
             c.level.getBlockState(target.below()).toString().equals(text(r,"expected_below_state")),
-            preserveSourceRequested(r),neighbors);
+            preserveSource,neighbors);
         if(rejection!=null)throw new IllegalStateException(rejection);
     }
 }

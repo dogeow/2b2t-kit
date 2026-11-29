@@ -6,6 +6,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import static dev.twob2tkit.automation.BelowFlowMiningPolicy.*;
 
 class BelowFlowMiningPolicyTest {
+    @Test void whiteGlassRequiresExplicitPreservationOfAnOriginalSource(){
+        assertTrue(allowedCap(true,false,false,false));
+        assertTrue(allowedCap(false,true,true,true));
+        assertFalse(allowedCap(false,true,false,true));
+        assertFalse(allowedCap(false,true,true,false));
+        assertFalse(allowedCap(false,false,true,true));
+    }
     @Test void sourceBelowNeedsExplicitPreservationAndExactPinnedState(){
         var rows=neighbors();rows.put(Side.DOWN,Fluid.WATER_SOURCE);
         assertNotNull(rejection(true,true,true,true,false,true,rows));
