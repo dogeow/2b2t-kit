@@ -2,6 +2,31 @@ package dev.twob2tkit.automation;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class OwnedBlankSignEditorTest {
+    @Test void directPlacementRequiresBooleanOptIn() {
+        var request=new com.google.gson.JsonObject();
+        assertFalse(OwnedBlankSignEditor.directRequested(request));
+        request.addProperty("projected_blank_sign_place",true);
+        assertTrue(OwnedBlankSignEditor.directRequested(request));
+        request.addProperty("projected_blank_sign_place","true");
+        assertThrows(IllegalArgumentException.class,()->OwnedBlankSignEditor.directRequested(request));
+    }
+    @Test void theOrdinaryInteractionArmsBeforeDispatchingTheDirectSign()throws Exception {
+        var node=new org.objectweb.asm.tree.ClassNode();
+        try(var in=getClass().getResourceAsStream("AutomationBridge.class")){
+            assertNotNull(in);
+            new org.objectweb.asm.ClassReader(in).accept(node,0);
+        }
+        assertTrue(node.methods.stream().anyMatch(method->{
+            boolean armed=false;
+            for(var instruction:method.instructions){
+                if(instruction instanceof org.objectweb.asm.tree.MethodInsnNode call&&call.owner.endsWith("OwnedBlankSignEditor")){
+                    if(call.name.equals("armDirect"))armed=true;
+                    if(call.name.equals("placeDirect"))return armed;
+                }
+            }
+            return false;
+        }));
+    }
     @Test void recoversOnlyTheExactSupportedWallSignMaterial() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();

@@ -1592,7 +1592,9 @@ public final class AutomationBridge {
         if(brakeDisplacedWalk(c))return true;
         if(materialMiningCleanupPending)return true;
         if(active!=null)ownsMaterialMenu(c); // Capture our CraftingMenu even though it is an allowed survival screen.
-        if(OwnedBlankSignEditor.closeIfOwned(c,active,controlRevision,active!=null&&op.equals("professional_print")&&currentMaterialRequest(c,active)&&guardArmed()&&pveOnly()&&!guardBusy&&!dev.twob2tkit.combat.EmergencyExit.held(c),projectionBatch.active()&&projectionBatch.count()==1&&projectionBatchCurrent(c),projectionBatch.positions()))return true;
+        boolean signOwner=active!=null&&(op.equals("professional_print")||op.equals("settle")&&OwnedBlankSignEditor.directRequested(active))
+            &&currentMaterialRequest(c,active)&&guardArmed()&&pveOnly()&&!guardBusy&&!dev.twob2tkit.combat.EmergencyExit.held(c);
+        if(OwnedBlankSignEditor.closeIfOwned(c,active,controlRevision,signOwner,projectionBatch.active()&&projectionBatch.count()==1&&projectionBatchCurrent(c),projectionBatch.positions()))return true;
         if(interfacePaused(c)){pauseInterfaceInput(c);return true;}
         if(active!=null && (active.has("job_session")||active.has("task_session")) && c.player!=null && (KitKeys.manualMovementDown(c) || !background(active) && !c.isWindowActive() || !survivalMenu(c) && !nativeKitMenu(c) && !ownsMaterialMenu(c) && !(supplyTask!=null && Set.of("build_supply","collect_supply","approach_block","collect_item","concrete_batch").contains(op) && supplyTask.ownsMenu(c)))){KitClient.emergencyStop("托管技能交还控制");return true;}
         if(active!=null&&op.equals("projection_scaffold_fill")&&scaffoldFillTask!=null){
@@ -2811,7 +2813,10 @@ public final class AutomationBridge {
             boolean projectedRail=ProjectedStraightRailPlacement.requested(r);
             boolean projectedObserver=ProjectedObserverPlacementGuard.requested(r);
             boolean projectedPiston=ProjectedObserverPlacementGuard.pistonRequested(r);
+            boolean projectedBlankSign=OwnedBlankSignEditor.directRequested(r);
             boolean projectedFacing=projectedObserver||projectedPiston;
+            if(projectedBlankSign&&(projectedSlab||projectedRail||projectedFacing||dryPaving||terrainReplace||vanillaInput))
+                throw new IllegalArgumentException("Blank sign placement is an exclusive interaction");
             if(projectedPiston&&(projectedObserver||projectedSlab||dryPaving||terrainReplace||vanillaInput))
                 throw new IllegalArgumentException("Piston placement is an exclusive interaction");
             if(projectedRail&&(projectedSlab||projectedFacing||dryPaving||terrainReplace||vanillaInput))
@@ -2884,6 +2889,11 @@ public final class AutomationBridge {
                         if(!currentMaterialRequest(c,r)||!guardArmed()||!pveOnly()||guardBusy||loadedHostileNearby(c)||c.player.getHealth()<19)
                             throw new IllegalStateException("Boat placement requires the healthy owned material controller");
                         interactionResult=c.gameMode.useItem(c.player,InteractionHand.MAIN_HAND);
+                    }else if(projectedBlankSign){
+                        boolean owned=currentMaterialRequest(c,r)&&guardArmed()&&pveOnly()&&!guardBusy&&!KitKeys.manualMovementDown(c)
+                            &&projectionBatch.active()&&projectionBatchCurrent(c);
+                        OwnedBlankSignEditor.armDirect(c,r,checkedHit,controlRevision,owned,projectionBatch.positions());
+                        interactionResult=OwnedBlankSignEditor.placeDirect(c,checkedHit);
                     }else interactionResult=c.gameMode.useItemOn(c.player,InteractionHand.MAIN_HAND,checkedHit);
                     boolean clientSwing=!vanillaInput&&VanillaInteractionPolicy.clientSwingRequired(interactionResult)&&c.player!=null&&session(c).equals(interactionInput.worldSession());
                     if(clientSwing)c.player.swing(InteractionHand.MAIN_HAND);
@@ -2891,7 +2901,7 @@ public final class AutomationBridge {
                     else lastBlockInteractionObservation=BlockInteractionObservation.snapshot(interactionInput,interactionResult,c.level==null?"unavailable":state(c,pos));
                     if(vanillaInput)lastBlockInteractionObservation.add("client_swing_requested",com.google.gson.JsonNull.INSTANCE);else lastBlockInteractionObservation.addProperty("client_swing_requested",clientSwing);
                     if(!vanillaInput)lastBlockInteractionObservation.addProperty("vanilla_input_handler_returned",false);
-                    settle(r,processing?400:terrainReplace||dryPaving?80:projectedFacing||projectedSlab?40:8);
+                    settle(r,processing?400:terrainReplace||dryPaving||projectedBlankSign?80:projectedFacing||projectedSlab?40:8);
                 }catch(Exception e){finish(c,"error",e.getMessage());}
             });
         }else if(command.equals("mine_block") || command.equals("recover_shulker")){
@@ -4671,6 +4681,7 @@ public final class AutomationBridge {
         j.addProperty("explicit_recovery_connection_protocol",1);
         j.addProperty("game_interaction_protocol",1);j.add("game_interaction",GameInteractionClock.snapshot());
         j.addProperty("owned_blank_sign_editor_protocol",1);j.add("owned_blank_sign_editor",OwnedBlankSignEditor.snapshot());
+        j.addProperty("projected_blank_sign_place_protocol",1);
         j.addProperty("inventory_click_protocol",InventoryDiagnostics.PROTOCOL);j.addProperty("owned_added_container_menu_protocol",1);j.addProperty("inventory_probe_protocol",InventoryDiagnostics.PROTOCOL);
         j.addProperty("processing_menu_protocol",ProcessingMenus.PROTOCOL);j.addProperty("decoration_attack_protocol",1);
         j.add("auto_refill_guard",AutoRefillCompatibility.snapshot());
