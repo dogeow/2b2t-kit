@@ -2,6 +2,15 @@ package dev.twob2tkit.automation;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class OwnedBlankSignEditorTest {
+    @Test void recoversOnlyTheExactSupportedWallSignMaterial() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var spruce = net.minecraft.world.level.block.Blocks.SPRUCE_WALL_SIGN.defaultBlockState();
+        var paleOak = net.minecraft.world.level.block.Blocks.PALE_OAK_WALL_SIGN.defaultBlockState();
+        assertSame(net.minecraft.world.item.Items.SPRUCE_SIGN, OwnedBlankSignEditor.supportedItem(spruce));
+        assertSame(net.minecraft.world.item.Items.PALE_OAK_SIGN, OwnedBlankSignEditor.supportedItem(paleOak));
+        assertNull(OwnedBlankSignEditor.supportedItem(net.minecraft.world.level.block.Blocks.PALE_OAK_SIGN.defaultBlockState()));
+    }
     private boolean allowed(boolean[] gates,String[] lines,long remaining){return OwnedBlankSignEditor.policy(gates[0],gates[1],gates[2],gates[3],gates[4],gates[5],gates[6],gates[7],gates[8],lines,remaining);}
     private boolean[] good(){return new boolean[]{true,true,true,true,true,true,true,true,true};}
     @Test void exactOwnedNewBlankEditorMayCloseWithinBoundedLifetime(){assertTrue(allowed(good(),new String[]{"","","",""},30_000));assertTrue(allowed(good(),new String[]{"","","",""},1));}

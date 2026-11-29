@@ -1,6 +1,8 @@
 package dev.twob2tkit.automation;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import java.util.*;
 
 /** Intrinsic placement confirmation; final projection audits still compare every property. */
@@ -27,6 +29,13 @@ public final class PrinterStateConfirmation {
     }
     public static BlockState placementExpectation(BlockState goal,BlockState predicted){
         if(predicted==null||matches(goal,predicted))return goal;
+        // The first chest can be placed on its own. Its neighbor must still
+        // join it before the final double-chest state is considered complete.
+        if (goal.getBlock() instanceof ChestBlock && goal.getBlock() == predicted.getBlock()
+                && goal.getValue(BlockStateProperties.CHEST_TYPE) != ChestType.SINGLE
+                && predicted.equals(goal.setValue(BlockStateProperties.CHEST_TYPE, ChestType.SINGLE))) {
+            return predicted;
+        }
         // A double slab takes two normal uses. Only the predicted first half
         // is an intermediate ACK; matches(goal, actual) remains exact.
         if(goal.getBlock() instanceof SlabBlock&&goal.getBlock()==predicted.getBlock()

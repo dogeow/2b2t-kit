@@ -6,6 +6,18 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class PrinterStateConfirmationTest {
+ @Test void firstChestPlacementAcknowledgesOnlyThePredictedSingleChest(){
+  var type=net.minecraft.world.level.block.state.properties.BlockStateProperties.CHEST_TYPE;
+  var single=Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING,Direction.NORTH);
+  for(var half:java.util.List.of(net.minecraft.world.level.block.state.properties.ChestType.LEFT,
+          net.minecraft.world.level.block.state.properties.ChestType.RIGHT)){
+   var goal=single.setValue(type,half);
+   assertEquals(single,PrinterStateConfirmation.placementExpectation(goal,single));
+   assertFalse(PrinterStateConfirmation.matches(goal,single));
+   assertEquals(goal,PrinterStateConfirmation.placementExpectation(goal,single.setValue(ChestBlock.FACING,Direction.SOUTH)));
+   assertEquals(goal,PrinterStateConfirmation.placementExpectation(goal,single.setValue(ChestBlock.WATERLOGGED,true)));
+  }
+ }
  @Test void dryWaterloggablePlacementIsAnIntermediateWithoutCompletingTheWetGoal(){
   var dry=Blocks.SPRUCE_TRAPDOOR.defaultBlockState();
   var wet=dry.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED,true);
