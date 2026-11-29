@@ -1,4 +1,4 @@
-"""Adopt only native-confirmed dispenser/hopper menus of this material owner."""
+"""Adopt only native-confirmed dispenser, dropper and hopper menus of this material owner."""
 MENU_BY_SCREEN={'DispenserScreen':'DispenserMenu','HopperScreen':'HopperMenu'}
 
 def allowed(state,world,task,revision):
@@ -14,7 +14,11 @@ def allowed(state,world,task,revision):
         and lease.get('world_session')==world and lease.get('revision')==revision)
 
 SWORDS=frozenset('minecraft:'+v+'_sword'for v in('wooden','stone','copper','iron','golden','diamond','netherite'))
-BLOCK_MENU={'minecraft:dispenser':('DispenserScreen','DispenserMenu'),'minecraft:hopper':('HopperScreen','HopperMenu')}
+BLOCK_MENU = {
+    'minecraft:dispenser': ('DispenserScreen', 'DispenserMenu'),
+    'minecraft:dropper': ('DispenserScreen', 'DispenserMenu'),
+    'minecraft:hopper': ('HopperScreen', 'HopperMenu'),
+}
 
 def opening_ticket(state,request,task):
     """Capture before our normal use. A late menu alone never grants ownership."""

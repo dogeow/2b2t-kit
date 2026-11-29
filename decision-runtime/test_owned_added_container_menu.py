@@ -41,6 +41,22 @@ def native_use():
 def late_frame(menu_id=2):
  s=state();s.update(time=2200,game_interaction_protocol=1,game_interaction={'interaction_serial':50},last_block_interaction=native_use());s['supervision_lease']['id']='lease';s['menu'].update(id=menu_id,material_owned=False);return s
 class LateOwnedMenuTest(unittest.TestCase):
+ def test_delayed_dropper_requires_the_exact_dropper_interaction(self):
+  client=SimpleNamespace()
+  request=open_request()
+  request['expected_state']='Block{minecraft:dropper}[facing=up,triggered=false]'
+  ticket=opening_ticket(before_open(),request,'owner')
+  self.assertIsNotNone(ticket)
+  published(client,ticket)
+  frame=late_frame()
+  result=dict(id='open2',phase='done',world_session='w',last_block_interaction=native_use())
+  acknowledge(client,request,result,frame)
+  self.assertFalse(late_allowed(client,frame))
+  result['last_block_interaction']['state_before']=request['expected_state']
+  frame['last_block_interaction']=result['last_block_interaction']
+  acknowledge(client,request,result,frame)
+  self.assertTrue(late_allowed(client,frame))
+
  def ready(self):
   c=SimpleNamespace();t=opening_ticket(before_open(),open_request(),'owner');self.assertIsNotNone(t);published(c,t);f=late_frame();acknowledge(c,open_request(),dict(id='open2',phase='done',world_session='w',last_block_interaction=native_use()),f);return c
  def test_delayed_native_dispenser_is_correlated_without_rewriting_native_flag(self):
