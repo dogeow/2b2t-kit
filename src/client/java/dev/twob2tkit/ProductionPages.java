@@ -134,6 +134,16 @@ final class ProductionPages {
 		open(parent, panel);
 	}
 
+    static void pickup(Screen parent, KitConfig config) {
+        var panel = new KitFormScreen(parent, "自动捡物品", "在干燥平地开启。拾取 4 格内可走到的掉落物，然后回原位。");
+        panel.status(() -> KitClient.nearbyPickup().status());
+        panel.active(() -> KitClient.nearbyPickup().isActive(),
+                     () -> KitClient.toggleNearbyPickup(mc(), config.pickupStringOnly));
+        panel.bool("只追着线捡", "下次开启时生效。走过其他掉落物仍按原版规则拾取。", () -> config.pickupStringOnly,
+                   value -> config.pickupStringOnly = value);
+        open(parent, panel);
+    }
+
 	/** 自动钓鱼选项。 */
 	static void fisher(Screen parent, KitConfig config) {
 		AutoFisher fisher = KitClient.fisher();

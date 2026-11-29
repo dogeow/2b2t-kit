@@ -240,8 +240,23 @@ public final class KitClient implements ClientModInitializer {
     }
 
     /** Task handoff may retain an explicitly armed guard. It is not an emergency stop. */
+    private static final dev.twob2tkit.automation.NearbyPickup NEARBY_PICKUP = new dev.twob2tkit.automation.NearbyPickup();
+
+    public static dev.twob2tkit.automation.NearbyPickup nearbyPickup() { return NEARBY_PICKUP; }
+
+    public static void toggleNearbyPickup(Minecraft client, boolean stringOnly) {
+        if (NEARBY_PICKUP.isActive()) { NEARBY_PICKUP.stop(client, "已停止"); return; }
+        if (anyAfkAuto() || instance == null || instance.machineBuilder.isPlacing()
+                || instance.autoSurround.isActive() || instance.piglinBrawler != null && instance.piglinBrawler.isActive()) {
+            if(client.player!=null) client.player.sendSystemMessage(Component.literal("[Kit] 请先停下其它移动任务，再开启自动拾取"));
+            return;
+        }
+        if (NEARBY_PICKUP.start(client, stringOnly)) client.gui.setScreen(null);
+    }
+
     public static void stopWork(String reason) {
         Minecraft client=Minecraft.getInstance();
+        NEARBY_PICKUP.stop(client,reason);
         if(!dev.twob2tkit.automation.AutomationBridge.internalDispatch())
             dev.twob2tkit.automation.GravelCollector.cancel(client,reason);
         dev.twob2tkit.automation.AutomationBridge.cancelWork(client,reason);
@@ -491,7 +506,7 @@ public final class KitClient implements ClientModInitializer {
 	/** 是否有挂机类自动在跑（巡航/盾构/钓等）。 */
 	public static boolean anyAfkAuto() {
 		if (instance == null) return false;
-		return instance.projectionBuildJob != null && instance.projectionBuildJob.isActive()
+		return NEARBY_PICKUP.isActive() || instance.projectionBuildJob != null && instance.projectionBuildJob.isActive()
 			|| dev.twob2tkit.automation.GravelCollector.isActive()
 			|| instance.concreteMaker != null && instance.concreteMaker.isActive()
 			|| instance.controller != null && instance.controller.isActive()
@@ -514,6 +529,7 @@ public final class KitClient implements ClientModInitializer {
         result.put("feeder",instance.autoFeeder!=null&&instance.autoFeeder.isActive());
         result.put("planter",instance.autoPlanter!=null&&instance.autoPlanter.isActive());
         result.put("chopper",instance.autoChopper!=null&&instance.autoChopper.isActive());
+        result.put("nearby_pickup",NEARBY_PICKUP.isActive());
         result.put("fisher",instance.autoFisher!=null&&instance.autoFisher.isActive());
         result.put("nether_roof",instance.netherRoofAssist!=null&&instance.netherRoofAssist.isActive());
         result.put("brawler",instance.piglinBrawler!=null&&instance.piglinBrawler.isActive());
@@ -920,6 +936,7 @@ public final class KitClient implements ClientModInitializer {
 	/** 由 Minecraft.tick HEAD mixin 调用：在玩家采样按键之前写入导航输入。 */
 	public static void tickNavigation(Minecraft client) {
         if (instance == null || instance.controller == null) return;
+        NEARBY_PICKUP.release(client);
         dev.twob2tkit.automation.AutomationBridge.preemptIdleForManual(client);
         if(instance.handleHeldKeys(client))return;
         if(dev.twob2tkit.combat.EmergencyExit.tick(client))return;
@@ -953,6 +970,10 @@ public final class KitClient implements ClientModInitializer {
 			|| instance.netherRoofAssist != null && instance.netherRoofAssist.isActive()
 			|| instance.controller.isActive();
 		if (instance.piglinBrawler != null && instance.piglinBrawler.tickGhastGuard(client, !otherAuto)) return;
+        if (NEARBY_PICKUP.isActive()) {
+            if (otherAuto) NEARBY_PICKUP.stop(client,"其它移动任务接管");
+            else if (client.gui.screen()==null) { NEARBY_PICKUP.tick(client); return; }
+        }
 		if (instance.tunnelBorer.isActive()) {
 			instance.tunnelBorer.tick(client);
 			return;

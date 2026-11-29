@@ -265,6 +265,7 @@ public final class KitConfig {
 	public static final List<String> FEEDER_TYPE_IDS = List.of(
 		"cow", "sheep", "pig", "chicken", "mooshroom", "goat", "rabbit");
 
+	public boolean pickupStringOnly = true;
 	public boolean fisherLeaveHookToMeteor;
 	public int fisherChestRange = 5;
 	public int feederSettingsVersion;

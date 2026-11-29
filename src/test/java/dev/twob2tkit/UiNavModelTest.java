@@ -12,7 +12,8 @@ class UiNavModelTest {
         var rows = UiNavModel.rows("", null, null);
         assertEquals(UiNavModel.Kind.OVERVIEW, rows.getFirst().kind());
         assertEquals(6, rows.stream().filter(r -> r.kind() == UiNavModel.Kind.HEADER).count());
-        assertEquals(28, features(rows).size());
+        assertEquals(29, features(rows).size());
+        assertTrue(features(rows).contains(UiFeature.PICKUP));
         assertTrue(features(rows).stream().allMatch(UiFeature::listed));
     }
     @Test void favoritesComeFirstAsTheirNavigationEntryOnce() {

@@ -30,6 +30,7 @@ public enum UiFeature {
     CHOPPER(Category.PRODUCTION, null, "自动砍树", "树木范围、砍伐、拾取和补种", "挖树 原木"),
     PLANTER(Category.PRODUCTION, null, "自动种田", "耕种、成熟收获和拾取", "作物 种子 收成"),
     FEEDER(Category.PRODUCTION, null, "自动喂养", "动物选择、繁殖和幼体喂食", "动物 饲料"),
+    PICKUP(Category.PRODUCTION, null, "自动捡物品", "挂机时走近掉落物，捡完回原位", "拾取 线 蜘蛛丝 掉落物"),
     FISHER(Category.PRODUCTION, null, "自动钓鱼", "钓点、Meteor 配合与满包存箱", "鱼竿"),
     CARETAKER(Category.PRODUCTION, null, "农场管家", "已登记土豆田与牛羊的周期收田、繁殖、烹饪存箱", "农场 牧场 土豆 循环 caretaker 周期"),
     CONCRETE(Category.PRODUCTION, null, "混凝土制作", "定点放粉末、遇水硬化、挖掘循环", "混凝土 粉末 自动 放置 挖掉 concrete"),
@@ -112,6 +113,7 @@ public enum UiFeature {
             case CHOPPER -> KitClient.chopper() != null && KitClient.chopper().isActive();
             case PLANTER -> KitClient.planter() != null && KitClient.planter().isActive();
             case FEEDER -> KitClient.feeder() != null && KitClient.feeder().isActive();
+            case PICKUP -> KitClient.nearbyPickup().isActive();
             case FISHER -> KitClient.fisher() != null && KitClient.fisher().isActive();
             case SURROUND -> KitClient.surround() != null && KitClient.surround().isActive();
             case BRAWLER -> KitClient.brawler() != null && KitClient.brawler().isActive();
@@ -143,6 +145,7 @@ public enum UiFeature {
             case CHOPPER -> KitClient.chopper() == null ? "" : KitClient.chopper().status();
             case PLANTER -> KitClient.planter() == null ? "" : KitClient.planter().status();
             case FEEDER -> KitClient.feeder() == null ? "" : KitClient.feeder().status();
+            case PICKUP -> KitClient.nearbyPickup().status();
             case FISHER -> KitClient.fisher() == null ? "" : KitClient.fisher().status();
             case SURROUND -> KitClient.surround() == null ? "" : KitClient.surround().status();
             case BRAWLER -> KitClient.brawler() == null ? "" : KitClient.brawler().status();
@@ -164,6 +167,7 @@ public enum UiFeature {
             case CHOPPER -> KitClient.chopper().stop(mc, reason);
             case PLANTER -> KitClient.planter().stop(mc, reason);
             case FEEDER -> KitClient.feeder().stop(mc, reason);
+            case PICKUP -> KitClient.nearbyPickup().stop(mc,reason);
             case FISHER -> KitClient.fisher().stop(mc, reason);
             case SURROUND -> KitClient.surround().stop(mc, reason);
             case BRAWLER -> KitClient.brawler().stop(mc, reason);
@@ -213,6 +217,7 @@ public enum UiFeature {
                 case CHOPPER -> ProductionPages.chopper(parent, c);
                 case PLANTER -> ProductionPages.planter(parent, c);
                 case FEEDER -> ProductionPages.feeder(parent, c);
+                case PICKUP -> ProductionPages.pickup(parent, c);
                 case FISHER -> ProductionPages.fisher(parent, c);
                 case SURROUND -> SafetyPages.surround(parent, c);
                 case BRAWLER -> ProductionPages.brawler(parent, c);

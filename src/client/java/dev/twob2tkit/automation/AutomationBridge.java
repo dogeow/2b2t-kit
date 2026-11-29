@@ -1056,6 +1056,10 @@ public final class AutomationBridge {
     public static boolean ownsMaterialInventory(){
         return survivalArmed || supervisionLease!=null&&Set.of("materials","parking").contains(str(supervisionLease,"kind")) || active!=null&&op.equals("craft_recipe");
     }
+    public static boolean localPickupBlocked(){
+        return active!=null || supervisionLease!=null || nativeMaterialOwner!=null || guardBusy
+            || healthRecoveryHold || ProfessionalPrinter.owned() || dev.twob2tkit.material.MaterialJobs.running();
+    }
     public static boolean guardBusy(){return guardBusy;}
     /** The external (kit_cli / agent) operation in progress, or empty when none is running. */
     public static String runningOp(){return "running".equals(phase)&&op!=null?op:"";}

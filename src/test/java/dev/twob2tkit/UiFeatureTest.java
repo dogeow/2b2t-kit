@@ -14,10 +14,11 @@ class UiFeatureTest {
         assertEquals(List.of(UiFeature.SETTINGS, UiFeature.KEYBINDS, UiFeature.CHAT_TRANSLATION, UiFeature.DIAGNOSTICS),
             UiFeature.visible(UiFeature.Category.SETTINGS, "", List.of()));
         assertTrue(UiFeature.DIAGNOSTICS.matches("热更新"));
+        assertTrue(UiFeature.PICKUP.matches("蜘蛛丝"));
     }
-    @Test void navigationHasTwentyEightEntriesAndEveryOldIdStillResolves() {
+    @Test void navigationIncludesPickupAndEveryOldIdStillResolves() {
         assertEquals(7, UiFeature.Category.values().length);
-        assertEquals(28, Arrays.stream(UiFeature.values()).filter(UiFeature::listed).count());
+        assertEquals(29, Arrays.stream(UiFeature.values()).filter(UiFeature::listed).count());
         for (String id : OLD_IDS) { var f = UiFeature.find(id); assertNotNull(f, id); assertTrue(f.nav().listed(), id); }
         assertNull(UiFeature.find("SINGLEPLAYER_TRIAL")); assertNull(UiFeature.find("LOCAL_DECISION"));
     }
