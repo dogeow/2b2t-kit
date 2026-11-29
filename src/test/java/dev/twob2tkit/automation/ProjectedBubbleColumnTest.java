@@ -32,6 +32,31 @@ class ProjectedBubbleColumnTest {
   for(int i=1;i<=7;i++){assertEquals(-Math.min(i,6),ProjectedBubblePolicy.outletDx(i));assertEquals(i==7?-1:0,ProjectedBubblePolicy.outletDz(i));}
   assertThrows(IllegalArgumentException.class,()->ProjectedBubblePolicy.outletDx(8));
  }
+ @Test void smelterColumnsKeepTheirDistinctBoundsAndOriginalOutlets(){
+  var low=new BlockPos(0,43,0);
+  assertTrue(ProjectedBubbleColumnGuard.shape(low,low.above(8),low.above(8)));
+  assertTrue(ProjectedBubbleColumnGuard.shape(low,low.above(14),low.above(13)));
+  assertFalse(ProjectedBubbleColumnGuard.shape(low,low.above(13),low));
+  assertEquals(0,ProjectedBubblePolicy.outletDx(9,1));
+  assertEquals(1,ProjectedBubblePolicy.outletDz(9,1));
+  assertEquals(-4,ProjectedBubblePolicy.outletDx(15,5));
+  assertEquals(1,ProjectedBubblePolicy.outletDz(15,5));
+  assertThrows(IllegalArgumentException.class,()->ProjectedBubblePolicy.outletDx(9,2));
+  for(int height:new int[]{9,15}){
+   var states=new ArrayList<>(Collections.nCopies(height,1));
+   states.set(height-1,-1);
+   assertTrue(ProjectedBubblePolicy.stage(states,height-1,true));
+   states.set(height-2,-1);
+   assertFalse(ProjectedBubblePolicy.stage(states,height-1,true));
+  }
+ }
+ @Test void originalDrySmelterSignsBlockFlowButWetSignsAreRejected(){
+  var sign=Blocks.PALE_OAK_WALL_SIGN.defaultBlockState();
+  assertTrue(ProjectedBubbleColumnGuard.smelterBarrier(sign,EmptyBlockGetter.INSTANCE,BlockPos.ZERO));
+  assertTrue(ProjectedBubbleColumnGuard.smelterBarrier(Blocks.STAINED_GLASS.white().defaultBlockState(),EmptyBlockGetter.INSTANCE,BlockPos.ZERO));
+  assertFalse(ProjectedBubbleColumnGuard.smelterBarrier(sign.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED,true),EmptyBlockGetter.INSTANCE,BlockPos.ZERO));
+  assertFalse(ProjectedBubbleColumnGuard.smelterBarrier(Blocks.AIR.defaultBlockState(),EmptyBlockGetter.INSTANCE,BlockPos.ZERO));
+ }
  @Test void dryOriginalPartialBarriersRejectFlowButOpenWetOrWrongBlocksDoNot(){
   var trap=Blocks.SPRUCE_TRAPDOOR.defaultBlockState().setValue(TrapDoorBlock.HALF,Half.TOP).setValue(TrapDoorBlock.OPEN,false).setValue(TrapDoorBlock.POWERED,false).setValue(TrapDoorBlock.WATERLOGGED,false);
   assertTrue(ProjectedBubbleColumnGuard.barrier(trap,EmptyBlockGetter.INSTANCE,BlockPos.ZERO));

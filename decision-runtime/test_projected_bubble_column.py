@@ -1,6 +1,6 @@
 import copy,json,tempfile,unittest
 from pathlib import Path
-from projected_bubble_column import cells_for,scan_bounds,geometry,fill,BUBBLE
+from projected_bubble_column import cells_for,scan_bounds,geometry,fill,BUBBLE,CAPS,FACES
 LOW=[20,63,30];HIGH=[20,69,30]
 class Tests(unittest.TestCase):
  def fixture(self):return json.loads((Path(__file__).parent/'test_fixtures/up-bubble-column.json').read_text())
@@ -20,6 +20,38 @@ class Tests(unittest.TestCase):
  def test_invalid_height_width_and_noninteger_bounds(self):
   for hi in [[21,69,30],[20,68,30],[20,69.0,30]]:
    with self.assertRaises(ValueError):cells_for(LOW,hi)
+ def test_smelter_column_outlets_caps_and_original_sign_boundary(self):
+  for height,last in [(9,[20,71,31]),(15,[16,77,31])]:
+   high=[20,LOW[1]+height-1,30]
+   cells,outlet=cells_for(LOW,high);self.assertEqual(last,outlet[-1])
+   volume=set(map(tuple,cells+outlet))
+   pins={tuple(a+b for a,b in zip(p,d)) for p in volume for d in FACES.values()}-volume
+   cap=(20,high[1]+1,30);floor=(20,LOW[1]-1,30);sign=(21,LOW[1],30)
+   goals={p:CAPS[height]for p in pins};goals[floor]='Block{minecraft:soul_sand}'
+   goals[sign]='Block{minecraft:pale_oak_wall_sign}[facing=south,waterlogged=false]'
+   rows=[dict(pos=list(p),state=st,block_entity=p==sign)for p,st in goals.items()if p!=cap]
+   goals.update((tuple(p),BUBBLE)for p in cells)
+   goals.update((tuple(p),f'Block{{minecraft:water}}[level={i}]')for i,p in enumerate(outlet,1))
+   lo,hi=scan_bounds(LOW,high)
+   n=(hi[0]-lo[0]+1)*(hi[1]-lo[1]+1)*(hi[2]-lo[2]+1)
+   self.assertLessEqual(n,512)
+   frame=dict(world_session='unit-world',phase='done',scan_cells_read=n,scan_total_cells=n,scan_coherent=True,
+              scan_predictions=dict(complete=True,pending_count=0),blocks=rows)
+   model=dict(expected=[dict(pos=list(p),state=st)for p,st in goals.items()])
+   proof=geometry(model,frame,LOW,high,'unit-world')
+   self.assertEqual(list(cap),proof['bubble_service_cap'])
+   self.assertIn({'pos':list(sign),'expected_state':goals[sign]},proof['bubble_boundary_pins'])
+ def test_old_host_cannot_dispatch_the_smelter_layout(self):
+  class Fake:
+   task='unit'
+   def status(self):
+    return dict(projected_bubble_column_protocol=1,health=20,air_supply=300,
+                guard_armed=True,supervision_lease=dict(job_session=self.task))
+  with tempfile.TemporaryDirectory()as tmp:
+   out=Path(tmp)/'one'
+   with self.assertRaisesRegex(RuntimeError,'Host does not support'):
+    fill(Fake(),LOW,[20,LOW[1]+14,30],LOW,'old-host',out)
+   self.assertFalse(json.loads((out/'progress.json').read_text())['dispatch_started'])
  def test_preflight_failure_is_not_a_dispatched_water_request(self):
   class Fake:
    task='unit';
