@@ -86,6 +86,74 @@ def waterlog(c,target,key,model,out):
     _request(c,out,book,target,'bucket_place','projected_trapdoor_waterlog',wet,pos=target,expected_state=dry,expected_hand='minecraft:water_bucket',support=target,face='down',expected_support_state=dry,projected_trapdoor_waterlog=True,expected_wet_state=wet,placement_key=key,trapdoor_row_bounds=row)
     return _observe(c,out,book,target,wet,stock,False,lo,hi,row,before)
 
+
+def waterlog_component(c,target,face,bounds,key,model,out):
+    """Use one bucket on an unchanged original stair, root, or powered rail."""
+    out,book = _begin(out)
+    state = _owner(c,key,model)
+    if state.get('projected_component_waterlog_protocol') != 1:
+        raise RuntimeError('Native original component waterlogging protocol required')
+    wet = _goal(model,target)
+    block,properties = block_state(wet)
+    if block not in ('minecraft:polished_blackstone_stairs','minecraft:mangrove_roots','minecraft:powered_rail') or properties.get('waterlogged') != 'true':
+        raise RuntimeError('Original waterlogged component required')
+    dry = wet.replace('waterlogged=true','waterlogged=false')
+    lo,hi = bounds['min'],bounds['max']
+    if not all(isinstance(p,list) and len(p)==3 and all(type(v)is int for v in p) for p in (lo,hi)):
+        raise ValueError('Component containment needs integer XYZ bounds')
+    if not all(a<=v<=b for a,v,b in zip(lo,target,hi)) or not target[1]-3<=lo[1]<target[1] or hi[1]!=target[1]+1:
+        raise ValueError('Component containment must cover the target and its lower and upper neighbors')
+    if face not in ('north','south','east','west','up','down'):
+        raise ValueError('Visible original component face required')
+    before = c.checked('scan',min=lo,max=hi,details=True,include_predictions=True)
+    original = {tuple(row['pos']):row['state'] for row in model['expected']}
+    rows = {tuple(row['pos']):row['state'] for row in before['blocks']}
+    if not coherent(before,c.world,lo,hi) or rows.get(tuple(target),AIR)!=dry:
+        raise RuntimeError('Original dry component and coherent containment frame required')
+    write_json(out/'before.json',before)
+    c.checked('select_item',item='minecraft:water_bucket')
+    state = c.status()
+    if state.get('hand',{}).get('item')!='minecraft:water_bucket' or state['hand'].get('count')!=1:
+        raise RuntimeError('Singleton full water bucket required')
+    stock = inventory_counts(state)
+    _request(c,out,book,target,'bucket_place','projected_component_waterlog',wet,
+             pos=target,support=target,face=face,expected_state=dry,expected_support_state=dry,
+             expected_hand='minecraft:water_bucket',placement_key=key,expected_wet_state=wet,
+             projected_component_waterlog=True,component_water_bounds=bounds)
+    deadline = time.monotonic()+18
+    stamps = []
+    while len(stamps)<3:
+        frame = c.checked('scan',min=lo,max=hi,details=True,include_predictions=True)
+        after = {tuple(row['pos']):row['state'] for row in frame['blocks']}
+        counts = inventory_counts(c.status())
+        good = (coherent(frame,c.world,lo,hi) and after.get(tuple(target),AIR)==wet
+                and counts['minecraft:bucket']==stock['minecraft:bucket']+1
+                and counts['minecraft:water_bucket']==stock['minecraft:water_bucket']-1)
+        for pos in set(rows)|set(after):
+            old,new = rows.get(pos,AIR),after.get(pos,AIR)
+            if old == new:
+                continue
+            goal = original.get(pos,AIR)
+            planned_flow = (goal.startswith('Block{minecraft:water}[level=')
+                            and new.startswith('Block{minecraft:water}[level=')
+                            and (new!='Block{minecraft:water}[level=0]' or new==goal))
+            good &= new == goal or planned_flow
+        if good:
+            if not stamps or frame['time']>stamps[-1]:
+                stamps.append(frame['time'])
+                write_json(out/f'verified-frame-{len(stamps)}.json',frame)
+        else:
+            stamps=[]
+        if time.monotonic()>deadline:
+            book.update(postcheck_failed=True)
+            write_json(out/'progress.json',book)
+            raise RuntimeError('Component water use confirmed but its original containment failed recheck; no repeat')
+        time.sleep(.25)
+    book.update(complete=True,observations=stamps)
+    write_json(out/'progress.json',book)
+    return book
+
+
 def drain(c,target,key,model,out):
     out,book=_begin(out);s=_owner(c,key,model)
     if s.get('projected_waterlog_drain_protocol')!=1:raise RuntimeError('Native original waterlog drain protocol required')

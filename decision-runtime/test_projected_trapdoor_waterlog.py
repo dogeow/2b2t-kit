@@ -1,7 +1,7 @@
 import unittest,tempfile,json
 from pathlib import Path
 from unittest.mock import patch
-from projected_trapdoor_waterlog import waterlog,drain,row_bounds,receipt
+from projected_trapdoor_waterlog import waterlog,waterlog_component,drain,row_bounds,receipt
 WET='Block{minecraft:spruce_trapdoor}[facing=south,half=bottom,open=false,powered=false,waterlogged=true]';DRY=WET.replace('true','false')
 SLAB='Block{minecraft:cobblestone_slab}[type=top,waterlogged=false]';FLOOR=[15,62,21];TARGET=[15,65,20]
 class Fake:
@@ -42,6 +42,7 @@ class TransferTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):waterlog(c,TARGET,'k',c.model,Path(d)/'one')
             b=json.loads((Path(d)/'one/progress.json').read_text());self.assertEqual(b['pending'],'one_normal_bucket_use');self.assertEqual(b['request_id'],'one')
         self.assertEqual(c.uses,1)
+
     def test_plain_water_and_wrong_slab_shape_cannot_be_drained(self):
         for state in ['Block{minecraft:water}[level=0]','Block{minecraft:cobblestone_slab}[type=bottom,waterlogged=true]']:
             c=Fake();c.states[tuple(FLOOR)]=state
@@ -57,4 +58,47 @@ class TransferTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):waterlog(c,TARGET,'k',c.model,Path(d)/'one')
             b=json.loads((Path(d)/'one/progress.json').read_text());self.assertTrue(b['native_confirmed']);self.assertIsNone(b['pending']);self.assertFalse(b['complete'])
         self.assertEqual(c.uses,1)
+
+
+class ComponentTransferTest(unittest.TestCase):
+    wet = 'Block{minecraft:polished_blackstone_stairs}[facing=east,half=bottom,shape=straight,waterlogged=true]'
+    bounds = {'min':[14,64,19],'max':[16,66,21]}
+
+    def client(self):
+        class ComponentFake(Fake):
+            def status(self):
+                return {**super().status(),'projected_component_waterlog_protocol':self.protocol}
+
+            def request(self,op,**kw):
+                assert kw['support']==kw['pos'] and kw['projected_component_waterlog'] is True
+                result=super().request(op,**kw)
+                result['bucket_water']['projected_component_waterlog']=True
+                return result
+
+        client=ComponentFake()
+        client.model={'placement_key':'k','expected':[{'pos':TARGET,'state':self.wet}]}
+        client.states={tuple(TARGET):self.wet.replace('true','false')}
+        return client
+
+    def test_component_requires_one_receipt_and_fresh_containment_observations(self):
+        client=self.client()
+        with tempfile.TemporaryDirectory() as directory:
+            result=waterlog_component(client,TARGET,'west',self.bounds,'k',client.model,Path(directory)/'component')
+        self.assertTrue(result['complete'])
+        self.assertEqual(len(result['observations']),3)
+        self.assertEqual(client.uses,1)
+
+    def test_water_outside_the_original_model_never_passes_postcheck(self):
+        client=self.client()
+        client.leak=True
+        with tempfile.TemporaryDirectory() as directory,patch('projected_trapdoor_waterlog.time.monotonic',side_effect=[0,19]):
+            path=Path(directory)/'component'
+            with self.assertRaises(RuntimeError):
+                waterlog_component(client,TARGET,'west',self.bounds,'k',client.model,path)
+            proof=json.loads((path/'progress.json').read_text())
+        self.assertTrue(proof['native_confirmed'])
+        self.assertFalse(proof['complete'])
+        self.assertEqual(client.uses,1)
+
+
 if __name__=='__main__':unittest.main()

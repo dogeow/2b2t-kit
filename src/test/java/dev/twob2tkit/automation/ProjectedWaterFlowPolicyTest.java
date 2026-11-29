@@ -63,4 +63,17 @@ class ProjectedWaterFlowPolicyTest {
         for(int x=-8;x<=8;x++)for(int z=-8;z<=8;z++)w.cells.put(new Cell(x,80,z),Kind.SOURCE);
         assertNull(rejection(w,bounds,source));
     }
+    @Test void anActualSealedFaceStopsFlowBeforeItCanReachAProtectedCell(){
+        var scene=scene();
+        var protectedCell=source.offset(-1,0,0);
+        scene.cells.put(source.offset(0,-1,0),Kind.BARRIER);
+        scene.cells.put(protectedCell,Kind.UNSAFE);
+        assertNotNull(rejection(scene,bounds,source));
+        var sealed=new World(){
+            public Kind kind(Cell p){return scene.kind(p);}
+            public boolean living(Cell p){return scene.living(p);}
+            public boolean canCross(Cell from,Cell to){return !from.equals(source)||!to.equals(protectedCell);}
+        };
+        assertNull(rejection(sealed,bounds,source));
+    }
 }

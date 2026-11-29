@@ -12,7 +12,11 @@ final class ProjectedWaterFlowPolicy {
             return x>=3&&x<=33&&z>=3&&z<=33&&y>=3&&y<=192&&x*y*z<=50000;}
     }
     enum Kind { AIR, FLOWING, SOURCE, BARRIER, UNSAFE, UNLOADED }
-    interface World {Kind kind(Cell p);boolean living(Cell p);}
+    interface World {
+        Kind kind(Cell p);
+        boolean living(Cell p);
+        default boolean canCross(Cell from,Cell to){return true;}
+    }
     record Step(Cell cell,int distance){}
     private ProjectedWaterFlowPolicy(){}
     static String rejection(World world,Bounds bounds,Cell source){
@@ -29,17 +33,19 @@ final class ProjectedWaterFlowPolicy {
             if(visited.getOrDefault(p,99)<=step.distance)continue;
             visited.put(p,step.distance);
             var below=p.offset(0,-1,0);
-            if(!bounds.contains(below))return "Projected water may escape below declared bounds";
-            var lower=world.kind(below);
-            if(lower==Kind.UNLOADED)return "Projected water needs server-loaded downstream cells";
-            if(lower==Kind.UNSAFE)return "Projected water may alter protected blocks below";
-            // Air and weaker flowing water admit falling water. Horizontal flow
-            // is only possible where downward flow is blocked. Falling resets
-            // lateral reach, so every lower landing is checked independently.
-            if(lower==Kind.AIR||lower==Kind.FLOWING){queue.add(new Step(below,0));continue;}
+            if(world.canCross(p,below)){
+                if(!bounds.contains(below))return "Projected water may escape below declared bounds";
+                var lower=world.kind(below);
+                if(lower==Kind.UNLOADED)return "Projected water needs server-loaded downstream cells";
+                if(lower==Kind.UNSAFE)return "Projected water may alter protected blocks below";
+                // Falling water resets lateral reach, so check its next landing separately.
+                if(lower==Kind.AIR||lower==Kind.FLOWING){queue.add(new Step(below,0));continue;}
+            }
             if(step.distance>=7)continue;
-            for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})
-                queue.add(new Step(p.offset(d[0],0,d[1]),step.distance+1));
+            for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+                var next=p.offset(d[0],0,d[1]);
+                if(world.canCross(p,next))queue.add(new Step(next,step.distance+1));
+            }
         }
         return null;
     }

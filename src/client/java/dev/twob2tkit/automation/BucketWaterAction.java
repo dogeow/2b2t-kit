@@ -55,6 +55,7 @@ final class BucketWaterAction {
     private final ProjectedBentChannelGuard projectedBentCollect;
     private final String sourceProfile;
     private final ProjectedTrapdoorWaterlog projectedWaterlog;
+    private final ProjectedComponentWaterlog projectedComponentWaterlog;
     private final ProjectedBubbleColumnGuard projectedBubble;
     private final ProjectedSourceReturnGuard projectedReturn;
     private final ProjectedModelWaterGuard projectedModelWater;
@@ -91,15 +92,19 @@ final class BucketWaterAction {
         if(!bent&&request.has("projected_bent_channel_seed"))throw new IllegalArgumentException("Seed requires explicit bent-channel mode");
         projectedBent=bent?new ProjectedBentChannelGuard(c,request,target):null;
         boolean collect=ProjectedBentChannelGuard.collectRequested(request);
-        if(collect&&(mode!=BucketWaterPolicy.Mode.FILL||column||drain||channel||sources||supply||bent||ProjectedTrapdoorWaterlog.requested(request)))throw new IllegalArgumentException("Bent seed collection is an exclusive fill operation");
+        boolean trapdoorWaterlog=ProjectedTrapdoorWaterlog.requested(request);
+        boolean componentWaterlog=ProjectedComponentWaterlog.requested(request);
+        boolean waterlog=trapdoorWaterlog||componentWaterlog;
+        if(collect&&(mode!=BucketWaterPolicy.Mode.FILL||column||drain||channel||sources||supply||bent||waterlog))throw new IllegalArgumentException("Bent seed collection is an exclusive fill operation");
         projectedBentCollect=collect?new ProjectedBentChannelGuard(c,request,target):null;
         if((request.has("bent_service_ceiling")||request.has("bent_middle_ceiling"))&&!bent&&!collect)throw new IllegalArgumentException("Bent service ceiling requires explicit bent operation");
         boolean sourceReturn=ProjectedSourceReturnGuard.requested(request);
         if(request.has("source_column_profile")&&!sources&&!supply&&!bent&&!collect&&!sourceReturn)throw new IllegalArgumentException("Source profile needs an explicit source or overflow operation");
         sourceProfile=ProjectedSourceColumnGuard.profileRows(request)==4?"four_rows":"nine_rows";
-        boolean waterlog=ProjectedTrapdoorWaterlog.requested(request);
-        if(waterlog&&!ProjectedTrapdoorRowPolicy.exclusive(mode==BucketWaterPolicy.Mode.PLACE,column,drain,channel,sources,supply,bent))throw new IllegalArgumentException("Trapdoor waterlogging is an exclusive place-only operation");
-        projectedWaterlog=waterlog?new ProjectedTrapdoorWaterlog(c,request,target):null;
+        if(trapdoorWaterlog&&componentWaterlog||waterlog&&!ProjectedTrapdoorRowPolicy.exclusive(mode==BucketWaterPolicy.Mode.PLACE,column,drain,channel,sources,supply,bent))throw new IllegalArgumentException("Waterlogging is an exclusive place-only operation");
+        if(!componentWaterlog&&request.has("component_water_bounds"))throw new IllegalArgumentException("Component containment requires explicit component waterlog mode");
+        projectedWaterlog=trapdoorWaterlog?new ProjectedTrapdoorWaterlog(c,request,target):null;
+        projectedComponentWaterlog=componentWaterlog?new ProjectedComponentWaterlog(c,request,target):null;
         boolean bubble=ProjectedBubbleColumnGuard.requested(request);
         if(bubble&&!ProjectedBubblePolicy.exclusive(mode==BucketWaterPolicy.Mode.PLACE,column,drain,channel,sources,supply,bent,collect,waterlog))throw new IllegalArgumentException("Bubble column is an exclusive place-only operation");
         if(!bubble&&(request.has("bubble_bounds")||request.has("bubble_service_cap")||request.has("bubble_boundary_pins")))throw new IllegalArgumentException("Bubble geometry requires explicit bubble mode");
@@ -120,7 +125,7 @@ final class BucketWaterAction {
         support=mode==BucketWaterPolicy.Mode.PLACE?position(request,"support"):target;
         face=mode==BucketWaterPolicy.Mode.PLACE?Direction.valueOf(text(request,"face").toUpperCase(java.util.Locale.ROOT)):null;
         expectedSupport=mode==BucketWaterPolicy.Mode.PLACE?text(request,"expected_support_state"):"";
-        if(mode==BucketWaterPolicy.Mode.PLACE&&((projectedWaterlog!=null?!support.equals(target)||face!=Direction.DOWN:!support.relative(face).equals(target))||expectedSupport.isBlank()))
+        if(mode==BucketWaterPolicy.Mode.PLACE&&((waterlog?!support.equals(target)||trapdoorWaterlog&&face!=Direction.DOWN:!support.relative(face).equals(target))||expectedSupport.isBlank()))
             throw new IllegalArgumentException("Bucket placement needs the exact adjacent support and face");
         this.world=world;this.requestId=requestId;this.ownerCurrent=ownerCurrent;
         level=c.level;connection=c.getConnection();selected=c.player.getInventory().getSelectedSlot();health=c.player.getHealth();
@@ -177,6 +182,7 @@ final class BucketWaterAction {
         if(projectedReturn!=null){projectedReturn.require(c);return true;}
         if(projectedBubble!=null){projectedBubble.require(c,BucketWaterPolicy.columnRequiresAir(airRequired,receipt.sent()));return true;}
         if(projectedWaterlog!=null){projectedWaterlog.require(c,BucketWaterPolicy.columnRequiresAir(airRequired,receipt.sent()));return true;}
+        if(projectedComponentWaterlog!=null){projectedComponentWaterlog.require(c,BucketWaterPolicy.columnRequiresAir(airRequired,receipt.sent()));return true;}
         if(projectedBent!=null){projectedBent.require(c,BucketWaterPolicy.columnRequiresAir(airRequired,receipt.sent()));return true;}
         if(projectedSources!=null){projectedSources.require(c,BucketWaterPolicy.columnRequiresAir(airRequired,receipt.sent()));return true;}
         if(projectedColumn!=null){projectedColumn.require(c,BucketWaterPolicy.columnRequiresAir(airRequired,receipt.sent()));return true;}
@@ -203,12 +209,13 @@ final class BucketWaterAction {
             else if(!plainSource(c.level.getBlockState(target))||c.level.getBlockEntity(target)!=null)
                 throw new IllegalStateException("Bucket fill requires a plain level-0 water source, never flowing water, waterlogged blocks or lava");
         }else if(!boundedHole(c,true)||!serverChunk(c,support)||!c.level.getBlockState(support).toString().equals(expectedSupport)
-                ||projectedWaterlog==null&&c.level.getBlockState(support).getBlock() instanceof LiquidBlockContainer)
+                ||!waterlogsTarget()&&c.level.getBlockState(support).getBlock() instanceof LiquidBlockContainer)
             throw new IllegalStateException("Bucket place needs actual air in a dry full-block basin with bottom and four sides, and the exact non-waterloggable support");
         if(!c.level.getEntities((Entity)null,new AABB(target),e->e.isAlive()
                 &&SourceColumnSupplyPolicy.entityBlocks(mode==BucketWaterPolicy.Mode.FILL,projectedSupply!=null,e==c.player)).isEmpty())
             throw new IllegalStateException("Bucket target contains a currently loaded entity");
     }
+    private boolean waterlogsTarget(){return projectedWaterlog!=null||projectedComponentWaterlog!=null;}
     Vec3 aim(Minecraft c) {
         if(mode==BucketWaterPolicy.Mode.FILL){
             if(projectedDrain!=null){
@@ -239,7 +246,7 @@ final class BucketWaterAction {
         Vec3 eye=c.player.getEyePosition();Vec3 end=eye.add(c.player.calculateViewVector(c.player.getXRot(),c.player.getYRot()).scale(c.player.blockInteractionRange()));
         BlockHitResult hit=c.level.clip(new ClipContext(eye,end,ClipContext.Block.OUTLINE,
             mode==BucketWaterPolicy.Mode.FILL?ClipContext.Fluid.SOURCE_ONLY:ClipContext.Fluid.NONE,c.player));
-        if(!BlockFaceTarget.matches(hit,support,face)||mode==BucketWaterPolicy.Mode.PLACE&&(projectedWaterlog!=null?!hit.getBlockPos().equals(target):!hit.getBlockPos().relative(hit.getDirection()).equals(target)))
+        if(!BlockFaceTarget.matches(hit,support,face)||mode==BucketWaterPolicy.Mode.PLACE&&(waterlogsTarget()?!hit.getBlockPos().equals(target):!hit.getBlockPos().relative(hit.getDirection()).equals(target)))
             throw new IllegalStateException("Fresh vanilla bucket ray no longer matches the selected target");
         entityRayClear(c,hit.getLocation());
         if(!c.level.mayInteract(c.player,hit.getBlockPos())||!c.player.mayUseItemAt(hit.getBlockPos().relative(hit.getDirection()),hit.getDirection(),c.player.getMainHandItem()))
@@ -267,7 +274,13 @@ final class BucketWaterAction {
 
     }
     void serverBlock(Minecraft c,BlockPos pos,BlockState state,boolean applied,long tick) {
-        boolean expected=mode==BucketWaterPolicy.Mode.PLACE?(projectedBubble!=null?projectedBubble.expectedPacket(state):projectedWaterlog!=null?projectedWaterlog.expectedPacket(state):plainSource(state)):projectedDrain!=null?projectedDrain.expectedPacket(state):BucketWaterPolicy.fillResult(state.isAir(),state.is(Blocks.WATER));
+        boolean expected;
+        if(mode==BucketWaterPolicy.Mode.FILL)
+            expected=projectedDrain!=null?projectedDrain.expectedPacket(state):BucketWaterPolicy.fillResult(state.isAir(),state.is(Blocks.WATER));
+        else if(projectedBubble!=null)expected=projectedBubble.expectedPacket(state);
+        else if(projectedWaterlog!=null)expected=projectedWaterlog.expectedPacket(state);
+        else if(projectedComponentWaterlog!=null)expected=projectedComponentWaterlog.expectedPacket(state);
+        else expected=plainSource(state);
         if(mode==BucketWaterPolicy.Mode.FILL&&receipt.sent()&&sameContext(c)&&pos.equals(target))
             sourceEffect=projectedDrain!=null?(expected?"waterlogged_block_drained":"unexpected_or_refilled_waterlogged_block")
                 :state.isAir()?"removed":plainSource(state)?"preserved_or_regenerated":state.is(Blocks.WATER)?"changed_to_flowing":"unexpected_server_state";
@@ -341,7 +354,9 @@ final class BucketWaterAction {
         }
         if(projectedSources!=null||projectedSupply!=null||projectedBent!=null||projectedBentCollect!=null||projectedReturn!=null)out.addProperty("source_column_profile",sourceProfile);
         out.addProperty("projected_trapdoor_waterlog",projectedWaterlog!=null);
+        out.addProperty("projected_component_waterlog",projectedComponentWaterlog!=null);
         if(projectedWaterlog!=null)out.addProperty("expected_wet_state",projectedWaterlog.expectedWet());
+        if(projectedComponentWaterlog!=null)out.addProperty("expected_wet_state",projectedComponentWaterlog.expectedWet());
         out.addProperty("projected_water_column",projectedColumn!=null);
         out.addProperty("projected_source_column",projectedSources!=null);
         out.addProperty("projected_source_column_supply",projectedSupply!=null);
