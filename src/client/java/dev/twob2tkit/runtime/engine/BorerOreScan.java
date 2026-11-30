@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.function.Predicate;
 
 /** 找矿扫描、顺路矿和暂时跳过矿脉。 */
 final class BorerOreScan {
@@ -168,7 +169,17 @@ final class BorerOreScan {
 			engine.sideOreTargetPos = null;
 			return;
 		}
-		BlockPos feet = player.blockPosition();
+		engine.sideOreTargetPos = selectSideTarget(player.blockPosition(), engine.sideOreTargetPos,
+			pos -> client.level.hasChunkAt(pos) && !isBlocked(pos)
+				&& engine.wantedBlock(client.level.getBlockState(pos))
+				&& !BorerHazards.wouldOpenLava(client, pos) && !BorerHazards.wouldOpenWater(client, pos));
+	}
+
+	static BlockPos selectSideTarget(BlockPos feet, BlockPos selected, Predicate<BlockPos> eligible) {
+		// Switching stances can change the nearest ore before the current break is sent.
+		if (selected != null && feet.distSqr(selected) <= SIDE_RADIUS * SIDE_RADIUS && eligible.test(selected)) {
+			return selected;
+		}
 		BlockPos closest = null;
 		double best = Double.MAX_VALUE;
 		for (int dy = -SIDE_RADIUS; dy <= SIDE_RADIUS; dy++) {
@@ -176,8 +187,7 @@ final class BorerOreScan {
 				for (int dz = -SIDE_RADIUS; dz <= SIDE_RADIUS; dz++) {
 					if (dx * dx + dy * dy + dz * dz > SIDE_RADIUS * SIDE_RADIUS) continue;
 					BlockPos pos = feet.offset(dx, dy, dz);
-					if (!client.level.hasChunkAt(pos) || isBlocked(pos) || !engine.wantedBlock(client.level.getBlockState(pos))) continue;
-					if (BorerHazards.wouldOpenLava(client, pos) || BorerHazards.wouldOpenWater(client, pos)) continue;
+					if (!eligible.test(pos)) continue;
 					double distance = approachScore(feet, pos);
 					if (distance < best) {
 						best = distance;
@@ -186,7 +196,7 @@ final class BorerOreScan {
 				}
 			}
 		}
-		engine.sideOreTargetPos = closest;
+		return closest;
 	}
 
 	/** 暂时跳过当前矿脉并改找其它勾选矿石。拾取中不跳过，避免残骸掉落被清掉。 */

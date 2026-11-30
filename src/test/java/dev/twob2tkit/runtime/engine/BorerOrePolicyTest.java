@@ -1,9 +1,11 @@
 package dev.twob2tkit.runtime.engine;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -11,6 +13,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 来源：2026-08-18 绿宝石在 382733 111，人在 382732 112，前方 1×2 已是空气。
  */
 final class BorerOrePolicyTest {
+	@Test void changingMiningStanceKeepsTheSelectedSideOre() {
+		var westFeet = new BlockPos(760993, 13, 797857);
+		var eastFeet = westFeet.east();
+		var westOre = new BlockPos(760993, 12, 797856);
+		var eastOre = westOre.east();
+		var ores = java.util.Set.of(westOre, eastOre);
+
+		var selected = BorerOreScan.selectSideTarget(westFeet, null, ores::contains);
+		assertEquals(westOre, selected);
+		assertEquals(eastOre, BorerOreScan.selectSideTarget(eastFeet, null, ores::contains));
+		assertEquals(westOre, BorerOreScan.selectSideTarget(eastFeet, selected, ores::contains));
+		assertEquals(eastOre, BorerOreScan.selectSideTarget(eastFeet, selected, eastOre::equals));
+	}
+
+	@Test void movingOutOfRangeReleasesTheSelectedSideOre() {
+		var feet = new BlockPos(0, 13, 0);
+		var old = feet.offset(BorerOreScan.SIDE_RADIUS + 1, -1, 0);
+		var nearby = feet.offset(0, -1, 1);
+		var ores = java.util.Set.of(old, nearby);
+		assertEquals(nearby, BorerOreScan.selectSideTarget(feet, old, ores::contains));
+	}
+
 	@Test void threeBedrockRejectionsAtTheSameSiteTriggerEscape() {
 		var skips = new BorerOrePolicy.BlockedRouteSkips();
 		var pocket = new Vec3(760968.532, -61, 797914.428);
