@@ -53,7 +53,12 @@ final class OwnedBlankSignEditor {
     static Item supportedItem(BlockState expected) {
         if (expected.is(Blocks.SPRUCE_WALL_SIGN)) return Items.SPRUCE_SIGN;
         if (expected.is(Blocks.PALE_OAK_WALL_SIGN)) return Items.PALE_OAK_SIGN;
+        if (expected.is(Blocks.BIRCH_SIGN) || expected.is(Blocks.BIRCH_WALL_SIGN)) return Items.BIRCH_SIGN;
         return null;
+    }
+    static boolean acceptsSupportFace(BlockState expected,Direction face) {
+        return supportedItem(expected)!=null&&(expected.is(Blocks.BIRCH_SIGN)
+            ?face==Direction.UP:face.getAxis().isHorizontal());
     }
     private static int count(Minecraft c,Item item){
         int n=0;for(int i=0;i<36;i++){var s=c.player.getInventory().getItem(i);if(s.is(item))n+=s.getCount();}return n;
@@ -70,7 +75,7 @@ final class OwnedBlankSignEditor {
         var expected=schematic.getBlockState(pos);
         var item=supportedItem(expected);
         int before=item==null?0:count(c,item);
-        if(before<1)throw new IllegalStateException("Blank sign editor recovery requires the exact original wall sign item");
+        if(before<1)throw new IllegalStateException("Blank sign editor recovery requires the exact original sign item");
         intent=new Intent(c.level,c.getConnection(),request.get("id").getAsString(),
             request.get("task_session").getAsString(),revision,pos.immutable(),expected,item,before,GameInteractionClock.serial(),System.currentTimeMillis()+30_000,false);
     }
@@ -95,7 +100,7 @@ final class OwnedBlankSignEditor {
                 ||c.player.containerMenu!=c.player.inventoryMenu||!c.player.containerMenu.getCarried().isEmpty()
                 ||c.options.keyUse.isDown()||c.player.isUsingItem()||dev.twob2tkit.KitClient.forceSneakForPlacement()
                 ||!targets.equals(Set.of(target))
-                ||!hit.getDirection().getAxis().isHorizontal()||!anchor.relative(hit.getDirection()).equals(target)
+                ||!anchor.relative(hit.getDirection()).equals(target)
                 ||model==null||!selection.key().equals(ProjectionLoadPolicy.text(request,"placement_key",8192))
                 ||!selection.contains(target)||!LitematicaAccess.inVisibleLayer(target)||!LitematicaAccess.loadingReason(selection).isEmpty()
                 ||!loaded(c,target)||!loaded(c,anchor)||!c.level.getBlockState(target).isAir()
@@ -110,7 +115,7 @@ final class OwnedBlankSignEditor {
             throw new IllegalStateException("Blank sign needs its original solid or blank sign support");
         var expected=model.getBlockState(target);
         var item=supportedItem(expected);
-        if(item==null||!c.player.getMainHandItem().is(item)||!expected.getFluidState().isEmpty()
+        if(!acceptsSupportFace(expected,hit.getDirection())||!c.player.getMainHandItem().is(item)||!expected.getFluidState().isEmpty()
                 ||!(model.getBlockEntity(target) instanceof SignBlockEntity sign)||!blank(sign))
             throw new IllegalStateException("Original projected sign text and exact held item must be blank and verified");
         var context=new BlockPlaceContext(c.player,InteractionHand.MAIN_HAND,c.player.getMainHandItem(),hit);

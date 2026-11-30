@@ -27,7 +27,7 @@ class OwnedBlankSignEditorTest {
             return false;
         }));
     }
-    @Test void recoversOnlyTheExactSupportedWallSignMaterial() {
+    @Test void recoversOnlyTheExactSupportedSignMaterialAndAttachment() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         var spruce = net.minecraft.world.level.block.Blocks.SPRUCE_WALL_SIGN.defaultBlockState();
@@ -35,6 +35,14 @@ class OwnedBlankSignEditorTest {
         assertSame(net.minecraft.world.item.Items.SPRUCE_SIGN, OwnedBlankSignEditor.supportedItem(spruce));
         assertSame(net.minecraft.world.item.Items.PALE_OAK_SIGN, OwnedBlankSignEditor.supportedItem(paleOak));
         assertNull(OwnedBlankSignEditor.supportedItem(net.minecraft.world.level.block.Blocks.PALE_OAK_SIGN.defaultBlockState()));
+        var birchStanding = net.minecraft.world.level.block.Blocks.BIRCH_SIGN.defaultBlockState();
+        var birchWall = net.minecraft.world.level.block.Blocks.BIRCH_WALL_SIGN.defaultBlockState();
+        assertSame(net.minecraft.world.item.Items.BIRCH_SIGN, OwnedBlankSignEditor.supportedItem(birchStanding));
+        assertSame(net.minecraft.world.item.Items.BIRCH_SIGN, OwnedBlankSignEditor.supportedItem(birchWall));
+        for(var face : net.minecraft.core.Direction.values()) {
+            assertEquals(face==net.minecraft.core.Direction.UP,OwnedBlankSignEditor.acceptsSupportFace(birchStanding,face));
+            assertEquals(face.getAxis().isHorizontal(),OwnedBlankSignEditor.acceptsSupportFace(birchWall,face));
+        }
     }
     private boolean allowed(boolean[] gates,String[] lines,long remaining){return OwnedBlankSignEditor.policy(gates[0],gates[1],gates[2],gates[3],gates[4],gates[5],gates[6],gates[7],gates[8],lines,remaining);}
     private boolean[] good(){return new boolean[]{true,true,true,true,true,true,true,true,true};}
