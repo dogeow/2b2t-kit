@@ -60,6 +60,9 @@ final class OwnedBlankSignEditor {
         return supportedItem(expected)!=null&&(expected.is(Blocks.BIRCH_SIGN)
             ?face==Direction.UP:face.getAxis().isHorizontal());
     }
+    static boolean containerSupport(BlockState support) {
+        return support.is(Blocks.CHEST) || support.is(Blocks.DROPPER) || support.is(Blocks.DISPENSER);
+    }
     private static int count(Minecraft c,Item item){
         int n=0;for(int i=0;i<36;i++){var s=c.player.getInventory().getItem(i);if(s.is(item))n+=s.getCount();}return n;
     }
@@ -111,8 +114,9 @@ final class OwnedBlankSignEditor {
         var entity=c.level.getBlockEntity(anchor);
         if(!support.equals(model.getBlockState(anchor))||!support.getFluidState().isEmpty()
                 ||!(entity==null&&support.isCollisionShapeFullBlock(c.level,anchor)
-                    ||entity instanceof SignBlockEntity sign&&supportedItem(support)!=null&&blank(sign)))
-            throw new IllegalStateException("Blank sign needs its original solid or blank sign support");
+                    ||entity instanceof SignBlockEntity sign&&supportedItem(support)!=null&&blank(sign)
+                    ||entity!=null&&containerSupport(support)))
+            throw new IllegalStateException("Blank sign needs its original solid, blank sign, or supported container anchor");
         var expected=model.getBlockState(target);
         var item=supportedItem(expected);
         if(!acceptsSupportFace(expected,hit.getDirection())||!c.player.getMainHandItem().is(item)||!expected.getFluidState().isEmpty()
@@ -127,7 +131,8 @@ final class OwnedBlankSignEditor {
     static InteractionResult placeDirect(Minecraft c,BlockHitResult hit) {
         if(intent==null||!intent.direct)throw new IllegalStateException("Direct sign placement was not armed");
         var old=c.player.input.keyPresses;
-        boolean sneak=c.level.getBlockEntity(hit.getBlockPos()) instanceof SignBlockEntity;
+        boolean sneak=c.level.getBlockEntity(hit.getBlockPos()) instanceof SignBlockEntity
+            ||containerSupport(c.level.getBlockState(hit.getBlockPos()));
         try {
             if(sneak){
                 dev.twob2tkit.KitClient.setForceSneakForPlacement(true);

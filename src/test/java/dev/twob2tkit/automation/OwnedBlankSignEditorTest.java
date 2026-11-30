@@ -44,6 +44,23 @@ class OwnedBlankSignEditorTest {
             assertEquals(face.getAxis().isHorizontal(),OwnedBlankSignEditor.acceptsSupportFace(birchWall,face));
         }
     }
+    @Test void onlySupportedSchematicContainersAllowSneakingAgainstTheirFace() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        for(var block : new net.minecraft.world.level.block.Block[]{
+                net.minecraft.world.level.block.Blocks.CHEST,
+                net.minecraft.world.level.block.Blocks.DROPPER,
+                net.minecraft.world.level.block.Blocks.DISPENSER}) {
+            assertTrue(OwnedBlankSignEditor.containerSupport(block.defaultBlockState()));
+        }
+        for(var block : new net.minecraft.world.level.block.Block[]{
+                net.minecraft.world.level.block.Blocks.ENDER_CHEST,
+                net.minecraft.world.level.block.Blocks.BARREL,
+                net.minecraft.world.level.block.Blocks.HOPPER,
+                net.minecraft.world.level.block.Blocks.SMOOTH_STONE}) {
+            assertFalse(OwnedBlankSignEditor.containerSupport(block.defaultBlockState()));
+        }
+    }
     private boolean allowed(boolean[] gates,String[] lines,long remaining){return OwnedBlankSignEditor.policy(gates[0],gates[1],gates[2],gates[3],gates[4],gates[5],gates[6],gates[7],gates[8],lines,remaining);}
     private boolean[] good(){return new boolean[]{true,true,true,true,true,true,true,true,true};}
     @Test void exactOwnedNewBlankEditorMayCloseWithinBoundedLifetime(){assertTrue(allowed(good(),new String[]{"","","",""},30_000));assertTrue(allowed(good(),new String[]{"","","",""},1));}
