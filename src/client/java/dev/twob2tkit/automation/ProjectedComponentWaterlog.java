@@ -47,9 +47,15 @@ final class ProjectedComponentWaterlog {
 
     private static boolean supported(BlockState state) {
         return state.is(Blocks.MANGROVE_ROOTS) || state.is(Blocks.POWERED_RAIL)
+            || state.is(Blocks.OAK_LEAVES) && state.getValue(BlockStateProperties.PERSISTENT)
             || state.is(Blocks.POLISHED_BLACKSTONE_STAIRS)
                 && state.getValue(BlockStateProperties.HALF) == Half.BOTTOM
-                && state.getValue(BlockStateProperties.STAIRS_SHAPE) == StairsShape.STRAIGHT;
+                && state.getValue(BlockStateProperties.STAIRS_SHAPE) == StairsShape.STRAIGHT
+            || state.is(Blocks.OAK_STAIRS) && state.getValue(BlockStateProperties.HALF) == Half.BOTTOM
+                && switch (state.getValue(BlockStateProperties.STAIRS_SHAPE)) {
+                    case STRAIGHT, INNER_LEFT, INNER_RIGHT -> true;
+                    default -> false;
+                };
     }
 
     ProjectedComponentWaterlog(Minecraft client, JsonObject request, BlockPos target) {

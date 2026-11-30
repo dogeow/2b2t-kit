@@ -16,6 +16,15 @@ class TieredModelWaterPlanTest {
  @Test void wetCellsCannotDisplaceBlocksLavaOrLivingEntities(){var g=sealed();g[0].rows.put(source.below(),Blocks.DIRT.defaultBlockState());assertNotNull(reject(g));g=sealed();g[0].rows.put(source.below(),Blocks.LAVA.defaultBlockState());assertNotNull(reject(g));g=sealed();assertNotNull(TieredModelWaterPlan.rejection(g[0],g[1],b,source,p->p.equals(source.below())));}
  @Test void onlyOriginalLevelZeroTarget(){var g=sealed();g[1].rows.put(source,Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL,1));assertNotNull(reject(g));}
  @Test void regenerationCannotWaterlogDryBoundary(){var g=sealed();var p=new BlockPos(0,68,0);var slab=Blocks.COBBLESTONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE,SlabType.TOP);g[0].rows.put(p,slab);g[1].rows.put(p,slab);assertNotNull(reject(g));}
+ @Test void exactFullWetLeafCanContainTieredWaterWithoutLooseningDryOrPartialWalls(){
+  var g=sealed();var p=new BlockPos(2,69,0);
+  var dry=Blocks.OAK_LEAVES.defaultBlockState().setValue(BlockStateProperties.PERSISTENT,true);
+  var wet=dry.setValue(BlockStateProperties.WATERLOGGED,true);
+  g[1].rows.put(p,wet);g[0].rows.put(p,dry);assertNotNull(reject(g));
+  g[0].rows.put(p,wet);assertNull(reject(g));
+  var slab=Blocks.COBBLESTONE_SLAB.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED,true);
+  g[1].rows.put(p,slab);g[0].rows.put(p,slab);assertNotNull(reject(g));
+ }
  @Test void bubbleFloorsNeedTheirDedicatedMode(){for(var block:new net.minecraft.world.level.block.Block[]{Blocks.MAGMA_BLOCK,Blocks.SOUL_SAND}){var g=sealed();g[0].rows.put(new BlockPos(0,67,0),block.defaultBlockState());g[1].rows.put(new BlockPos(0,67,0),block.defaultBlockState());assertNotNull(reject(g));}}
  @Test void typedOptInCannotBeEnabledByStrings(){var r=com.google.gson.JsonParser.parseString("{\"projected_model_water_source\":true,\"model_water_tiered_containment\":\"true\"}").getAsJsonObject();assertThrows(IllegalArgumentException.class,()->ProjectedModelWaterGuard.option(r,"model_water_tiered_containment"));assertFalse(ProjectedModelWaterGuard.option(com.google.gson.JsonParser.parseString("{}").getAsJsonObject(),"model_water_tiered_containment"));}
 }

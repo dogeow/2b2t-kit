@@ -88,14 +88,15 @@ def waterlog(c,target,key,model,out):
 
 
 def waterlog_component(c,target,face,bounds,key,model,out):
-    """Use one bucket on an unchanged original stair, root, or powered rail."""
+    """Use one bucket on an unchanged original waterloggable component."""
     out,book = _begin(out)
     state = _owner(c,key,model)
     if state.get('projected_component_waterlog_protocol') != 1:
         raise RuntimeError('Native original component waterlogging protocol required')
     wet = _goal(model,target)
     block,properties = block_state(wet)
-    if block not in ('minecraft:polished_blackstone_stairs','minecraft:mangrove_roots','minecraft:powered_rail') or properties.get('waterlogged') != 'true':
+    if block not in ('minecraft:polished_blackstone_stairs','minecraft:mangrove_roots','minecraft:powered_rail',
+                     'minecraft:oak_leaves','minecraft:oak_stairs') or properties.get('waterlogged') != 'true':
         raise RuntimeError('Original waterlogged component required')
     dry = wet.replace('waterlogged=true','waterlogged=false')
     lo,hi = bounds['min'],bounds['max']
