@@ -10,9 +10,12 @@ public final class BorerMiningModules {
 	private final List<Module> owned = new ArrayList<>();
 	private boolean acquired, preservingSpeedMine;
 	private boolean repeatRequested;
-	private Module pausedSpeedMine;
+	private Module pausedSpeedMine, autoTool;
+	private boolean pausedAutoTool;
 
 	boolean hasPausedSpeedMine() { return pausedSpeedMine != null; }
+	boolean usePausedAutoToolRules() { return pausedAutoTool; }
+	boolean autoToolConflict() { return autoTool != null && autoTool.active(); }
 
 	boolean withSpeedMine(java.util.function.BooleanSupplier clicks) {
 		Module module=pausedSpeedMine;
@@ -38,13 +41,15 @@ public final class BorerMiningModules {
 		if (acquired && preservingSpeedMine == preserveSpeedMine) return owned.size();
 		if (acquired) release();
 		try {
-			for (String name : List.of("SpeedMine", "InstantRebreak")) {
+			for (String name : List.of("SpeedMine", "InstantRebreak", "AutoTool")) {
 				if (preserveSpeedMine && name.equals("SpeedMine")) continue;
 				Module module = lookup.find(name);
+				if (name.equals("AutoTool")) autoTool = module;
 				if (name.equals("InstantRebreak")) repeatRequested = module != null && module.active();
 				if (module != null && module.active()) {
 					owned.add(module);
 					if (name.equals("SpeedMine")) pausedSpeedMine=module;
+					if (name.equals("AutoTool")) pausedAutoTool=true;
 					module.disable();
 				}
 			}
@@ -60,6 +65,8 @@ public final class BorerMiningModules {
 		acquired = false;
 		repeatRequested = false;
 		pausedSpeedMine = null;
+		autoTool = null;
+		pausedAutoTool = false;
 		if (failure != null) throw failure;
 	}
 	private static Module find(String name) throws ReflectiveOperationException {

@@ -45,12 +45,27 @@ class BorerGhostBlockTest {
 	}
 	@Test void conflictingMiningModulesArePausedAndRestoredWithoutChangingOriginallyDisabledOnes() {
 		Module speed = new Module(true), repeat = new Module(false); var names = new ArrayList<String>();
-		var lease = new BorerMiningModules(name -> { names.add(name); return name.equals("SpeedMine") ? speed : repeat; });
+		var lease = new BorerMiningModules(name -> { names.add(name); return name.equals("SpeedMine") ? speed : name.equals("InstantRebreak") ? repeat : null; });
 		assertEquals(1, lease.acquire()); assertFalse(speed.enabled); assertFalse(repeat.enabled);
 		assertEquals(1, lease.acquire()); assertEquals(1, speed.disables);
 		lease.release(); assertTrue(speed.enabled); assertFalse(repeat.enabled);
-		assertEquals(List.of("SpeedMine", "InstantRebreak"), names);
+		assertEquals(List.of("SpeedMine", "InstantRebreak", "AutoTool"), names);
 	}
+	@Test void miningExclusivelyOwnsAutoToolWithoutLosingItsWearRules() {
+		Module tool = new Module(true);
+		var lease = new BorerMiningModules(name -> name.equals("AutoTool") ? tool : null);
+		assertEquals(1, lease.acquire());
+		assertFalse(tool.active());
+		assertTrue(lease.usePausedAutoToolRules());
+		assertFalse(lease.autoToolConflict());
+		tool.enable();
+		assertTrue(lease.autoToolConflict());
+		lease.release();
+		assertTrue(tool.active());
+		assertFalse(lease.usePausedAutoToolRules());
+		assertFalse(lease.autoToolConflict());
+	}
+
 	@Test void partialAcquireFailureRestoresTheAlreadyPausedModule() {
 		Module speed = new Module(true);
 		var lease = new BorerMiningModules(name -> { if (name.equals("SpeedMine")) return speed; throw new ReflectiveOperationException("missing"); });
@@ -58,7 +73,7 @@ class BorerGhostBlockTest {
 	}
 	@Test void areaCooperatesWithSpeedMineButDisablesRepeatingTheSameBlock() {
 		Module speed = new Module(true), repeat = new Module(true);
-		var lease = new BorerMiningModules(name -> name.equals("SpeedMine") ? speed : repeat);
+		var lease = new BorerMiningModules(name -> name.equals("SpeedMine") ? speed : name.equals("InstantRebreak") ? repeat : null);
 		assertEquals(1,lease.acquire(true));assertTrue(speed.enabled);assertFalse(repeat.enabled);
 		assertTrue(lease.instantRebreakRequested());
 		lease.release();assertTrue(speed.enabled);assertTrue(repeat.enabled);assertEquals(0,speed.disables);
@@ -66,7 +81,7 @@ class BorerGhostBlockTest {
 	}
 	@Test void switchingFromAreaToReturnModeRestoresThenAcquiresExclusiveMining() {
 		Module speed = new Module(true), repeat = new Module(false);
-		var lease = new BorerMiningModules(name -> name.equals("SpeedMine") ? speed : repeat);
+		var lease = new BorerMiningModules(name -> name.equals("SpeedMine") ? speed : name.equals("InstantRebreak") ? repeat : null);
 		assertEquals(0,lease.acquire(true));assertTrue(speed.enabled);
 		assertEquals(1,lease.acquire());assertFalse(speed.enabled);
 		lease.release();assertTrue(speed.enabled);assertFalse(repeat.enabled);

@@ -1257,7 +1257,13 @@ public final class DefaultTunnelBorerEngine implements BorerEngine {
             overlay(client, status, 0xFF5555);
             return;
         }
-		try { toolPolicy = meteorAutomation.tools(); }
+		try {
+			if (miningModules.autoToolConflict()) {
+				stop(client, "Meteor 自动工具已重新开启，已停挖保护时运选镐");
+				return;
+			}
+			toolPolicy = meteorAutomation.tools(miningModules.usePausedAutoToolRules());
+		}
 		catch (IllegalStateException error) {
 			fileLog(client, "meteor-tool-error " + error); stop(client, error.getMessage()); return;
 		}

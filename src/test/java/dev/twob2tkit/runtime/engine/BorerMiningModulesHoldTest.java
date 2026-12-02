@@ -13,7 +13,7 @@ class BorerMiningModulesHoldTest {
 	}
 	@Test void routeHoldReturnsSpeedMineButKeepsInstantRebreakPausedAndRestoresBoth() {
 		var speed=new Fake(true); var rebreak=new Fake(true);
-		var modules=new BorerMiningModules(name->name.equals("SpeedMine") ? speed : rebreak);
+		var modules=new BorerMiningModules(name->name.equals("SpeedMine") ? speed : name.equals("InstantRebreak") ? rebreak : null);
 		modules.acquire();
 		assertFalse(speed.on); assertFalse(rebreak.on);
 		modules.holdSpeedMine(true);
@@ -27,7 +27,7 @@ class BorerMiningModulesHoldTest {
 	}
 	@Test void aModuleThePlayerHadOffIsNeverEnabled() {
 		var speed=new Fake(false);
-		var modules=new BorerMiningModules(name->speed);
+		var modules=new BorerMiningModules(name->name.equals("SpeedMine") ? speed : null);
 		modules.acquire(); modules.holdSpeedMine(true);
 		assertFalse(speed.on);
 	}

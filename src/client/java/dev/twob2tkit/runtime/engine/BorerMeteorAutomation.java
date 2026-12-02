@@ -29,10 +29,10 @@ final class BorerMeteorAutomation {
 			throw new IllegalStateException("无法读取 Meteor 自动吃状态，已停挖以免打断进食", error);
 		}
 	}
-	BorerToolPolicy tools() {
+	BorerToolPolicy tools(boolean pausedForMining) {
 		try {
 			if (tool == null) tool = handle("player.AutoTool");
-			if (tool == null || !tool.active()) return BorerToolPolicy.DEFAULT;
+			if (tool == null || !pausedForMining && !tool.active()) return BorerToolPolicy.DEFAULT;
 			boolean protect = (Boolean) tool.value("anti-break");
 			int percent = ((Number) tool.value("anti-break-percentage")).intValue();
 			String mode = ((Enum<?>) tool.value("list-mode")).name();

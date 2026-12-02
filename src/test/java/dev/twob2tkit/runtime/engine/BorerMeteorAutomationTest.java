@@ -52,32 +52,32 @@ class BorerMeteorAutomationTest {
 		assertTrue(bridge.meal().settings().contains("hunger=16"));
 		m.settings.put("threshold-mode", Mode.Both); m.settings.put("hunger-threshold", 18);
 		assertTrue(bridge.meal().settings().contains("mode=Both")); assertTrue(bridge.meal().settings().contains("hunger=18"));
-		assertTrue(bridge.tools().allows("diamond", true, 1561, 200));
+		assertTrue(bridge.tools(false).allows("diamond", true, 1561, 200));
 		m.settings.put("anti-break-percentage", 20);
-		assertFalse(bridge.tools().allows("diamond", true, 1561, 200));
+		assertFalse(bridge.tools(false).allows("diamond", true, 1561, 200));
 	}
 	@Test void honorsModuleEnableAndDisableWithoutTogglingAnything() {
 		var m = new Module(); var bridge = new BorerMeteorAutomation(_ -> m);
 		m.needFood = true; m.active = false;
 		assertFalse(bridge.meal().requested()); assertEquals(0, m.calls);
-		assertEquals(BorerToolPolicy.DEFAULT, bridge.tools());
+		assertEquals(BorerToolPolicy.DEFAULT, bridge.tools(false));
 		m.active = true; assertTrue(bridge.meal().requested());
-		assertTrue(bridge.tools().antiBreak()); assertTrue(m.active);
+		assertTrue(bridge.tools(false).antiBreak()); assertTrue(m.active);
 	}
 	@Test void missingMeteorIsOptionalButPresentIncompatibleApiFailsClosed() {
 		var absent = new BorerMeteorAutomation(_ -> null);
 		assertEquals(BorerMeteorAutomation.Meal.NONE, absent.meal());
-		assertEquals(BorerToolPolicy.DEFAULT, absent.tools());
+		assertEquals(BorerToolPolicy.DEFAULT, absent.tools(false));
 		var broken = new BorerMeteorAutomation(_ -> new Object());
 		assertThrows(IllegalStateException.class, broken::meal);
-		assertThrows(IllegalStateException.class, broken::tools);
+		assertThrows(IllegalStateException.class, () -> broken.tools(false));
 	}
 	@Test void honorsLiveToolListsAndDoesNotSilentlyIgnoreMissingProtectionSetting() {
 		var m = new Module(); var bridge = new BorerMeteorAutomation(_ -> m);
 		m.settings.put("list-mode", Mode.Whitelist);
-		assertFalse(bridge.tools().allows("iron", true, 250, 250));
-		assertTrue(bridge.tools().allows("diamond", true, 1561, 1500));
+		assertFalse(bridge.tools(false).allows("iron", true, 250, 250));
+		assertTrue(bridge.tools(false).allows("diamond", true, 1561, 1500));
 		m.settings.get("anti-break-percentage").value = "invalid";
-		assertThrows(IllegalStateException.class, bridge::tools);
+		assertThrows(IllegalStateException.class, () -> bridge.tools(false));
 	}
 }
