@@ -4,13 +4,19 @@ package dev.twob2tkit.automation;
 final class BorerControlPolicy {
 	private BorerControlPolicy() {}
 
-	static String startRejection(boolean materialOwned, boolean gravelOnly, boolean healthy,
+	static boolean selectedTarget(String requestedMode, String requestedOre, String configuredMode, String configuredOre) {
+		return "ORE".equals(requestedMode) && "ORE".equals(configuredMode)
+			&& ("GRAVEL".equals(requestedOre) || "REDSTONE".equals(requestedOre))
+			&& requestedOre.equals(configuredOre);
+	}
+
+	static String startRejection(boolean materialOwned, boolean selectedTarget, boolean healthy,
 			boolean grounded, boolean quiet, boolean free, boolean guarded) {
 		if (!materialOwned) return "Material session required for ore-miner handoff";
-		if (!gravelOnly) return "Only the selected gravel-only ore mode can start through this bridge";
-		if (!healthy) return "Health and food must be safe before starting gravel mining";
-		if (!grounded) return "Gravel miner must start from a verified ground stand";
-		if (!quiet) return "Hostile or defense active near the gravel stand";
+		if (!selectedTarget) return "Only the configured gravel or redstone ore target can start through this bridge";
+		if (!healthy) return "Health and food must be safe before starting ore mining";
+		if (!grounded) return "Ore miner must start from a verified ground stand";
+		if (!quiet) return "Hostile or defense active near the mining stand";
 		if (!free) return "Another mining or construction task is active";
 		if (!guarded) return "PvE guard must be armed for the handoff";
 		return null;

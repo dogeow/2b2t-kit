@@ -76,10 +76,13 @@ final class BorerPlace {
 			usable(selectedTool), toolScore(selectedTool, state),
 			selectedTool.getDestroySpeed(state) > 1 || engine.miningModules.instantRebreakRequested(), OreTarget.fortuneApplies(state),
 			state.is(net.minecraft.world.level.block.Blocks.GRAVEL))) return true;
-		int bestSlot = BorerToolPolicy.choose(candidates(player, state), selected);
+		boolean requireFortune = engine.mode == DefaultTunnelBorerEngine.Mode.ORE
+			&& "REDSTONE".equals(engine.oreConfig()) && OreTarget.REDSTONE.matches(state);
+		int bestSlot = BorerToolPolicy.choose(candidates(player, state, requireFortune), selected);
 		if (bestSlot < 0) {
 			engine.fileLog(client, "tool-unavailable target=" + pos + " " + engine.toolPolicy.describe());
-			engine.stop(client, "没有符合防破设置且能挖当前方块的工具，请补充合适的镐");
+			engine.stop(client, requireFortune ? "红石矿需要可用的时运镐，已停挖"
+				: "没有符合防破设置且能挖当前方块的工具，请补充合适的镐");
 			return false;
 		}
 		if (bestSlot == selected) return true;
@@ -95,21 +98,25 @@ final class BorerPlace {
 			// Player inventory menu: main inventory 9..35, offhand 45. Never use a chest's slot numbers.
 			client.gameMode.handleContainerInput(player.inventoryMenu.containerId, bestSlot, dest, ContainerInput.SWAP, player);
 		}
-		boolean ready = usable(player.getMainHandItem()) && toolScore(player.getMainHandItem(), state) >= 0;
+		boolean ready = usable(player.getMainHandItem()) && toolScore(player.getMainHandItem(), state) >= 0
+			&& (!requireFortune || fortunePickaxe(player.getMainHandItem()));
 		if (!ready) engine.stop(client, "备用工具换出未确认，已暂停以免空挖");
 		return ready;
 	}
 
-	boolean pickaxesExhausted(LocalPlayer player) { return BorerToolPolicy.exhausted(candidates(player, null)); }
-	private List<BorerToolPolicy.Candidate> candidates(LocalPlayer player, BlockState state) {
+	boolean pickaxesExhausted(LocalPlayer player) { return BorerToolPolicy.exhausted(candidates(player, null, false)); }
+	private List<BorerToolPolicy.Candidate> candidates(LocalPlayer player, BlockState state, boolean requireFortune) {
 		List<BorerToolPolicy.Candidate> result = new ArrayList<>();
 		for (int slot = 0; slot <= 36; slot++) {
 			ItemStack stack = slot == 36 ? player.getOffhandItem() : player.getInventory().getItem(slot);
-			if (!BorerItems.isMiningTool(stack)) continue;
+			if (!BorerItems.isMiningTool(stack) || requireFortune && !fortunePickaxe(stack)) continue;
 			result.add(new BorerToolPolicy.Candidate(slot == 36 ? 45 : slot, stack.is(ItemTags.PICKAXES),
 				usable(stack), state == null ? 0 : toolScore(stack, state)));
 		}
 		return result;
+	}
+	private static boolean fortunePickaxe(ItemStack stack) {
+		return stack.is(ItemTags.PICKAXES) && BorerItems.fortuneLevel(stack) > 0 && !BorerItems.hasSilkTouch(stack);
 	}
 	private boolean usable(ItemStack stack) {
 		return !stack.isEmpty() && engine.toolPolicy.allows(stack.getItem(), stack.isDamageableItem(),

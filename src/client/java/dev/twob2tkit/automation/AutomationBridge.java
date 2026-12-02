@@ -2441,20 +2441,24 @@ public final class AutomationBridge {
             var borer=KitClient.borer();
             boolean materialOwned=supervisionLease!=null&&str(supervisionLease,"kind").equals("materials")
                 &&str(supervisionLease,"job_session").equals(str(r,"task_session"));
-            boolean gravelOnly=str(r,"mode").equals("ORE")&&str(r,"ore_target").equals("GRAVEL")
-                &&KitClient.config().borerLastMode.equals("ORE")&&KitClient.config().borerOreTarget.equals("GRAVEL");
+            String target=str(r,"ore_target");
+            boolean selectedTarget=BorerControlPolicy.selectedTarget(str(r,"mode"),target,
+                KitClient.config().borerLastMode,KitClient.config().borerOreTarget);
             boolean free=borer!=null&&!borer.isActive()&&!KitClient.controller().isActive()
                 &&!KitClient.buildJob().isActive()&&!KitClient.chopper().isActive()
                 &&!ProfessionalPrinter.status().get("enabled").getAsBoolean();
-            String rejection=BorerControlPolicy.startRejection(materialOwned,gravelOnly,
+            String rejection=BorerControlPolicy.startRejection(materialOwned,selectedTarget,
                 c.player.getHealth()>=19&&c.player.getFoodData().getFoodLevel()>=8,
                 c.player.onGround(),!guardBusy&&!hostileNearby(c)&&c.gui.screen()==null
                     &&!KitKeys.manualMovementDown(c),free,guardArmed()&&pveOnly());
             if(rejection!=null)throw new IllegalStateException(rejection);
+            if(target.equals("REDSTONE")&&(!redstoneFortuneReady(c.player.getMainHandItem())
+                    ||c.player.isInWater()||c.player.isInLava()||c.player.isOnFire()))
+                throw new IllegalStateException("Redstone mining requires a dry stand and a selected usable Fortune pickaxe");
             borer.start(c,TunnelBorer.Mode.ORE);
-            if(!borer.isActive())throw new IllegalStateException("Gravel-only ore miner did not start");
+            if(!borer.isActive())throw new IllegalStateException("Selected ore miner did not start");
             supervisionLease=null;cancelWork(c,"自动挖矿接管");
-            ownedBorerSession=lastId;op=command;phase="done";detail="gravel-only ore miner started";
+            ownedBorerSession=lastId;op=command;phase="done";detail=target.equals("GRAVEL")?"gravel-only ore miner started":"redstone ore miner started";
         }else if(command.equals("borer_stop")){
             var borer=KitClient.borer();
             if(!str(r,"world_session").equals(session(c))||!r.has("expected_revision")
@@ -4040,6 +4044,12 @@ public final class AutomationBridge {
         if(!Double.isFinite(n)||n!=Math.rint(n)||n<Integer.MIN_VALUE||n>Integer.MAX_VALUE)
             throw new IllegalArgumentException("Invalid rock quarry "+key);
         return (int)n;
+    }
+    private static boolean redstoneFortuneReady(ItemStack item){
+        if(!item.is(net.minecraft.tags.ItemTags.PICKAXES)||silk(item)||item.getMaxDamage()-item.getDamageValue()<=8)return false;
+        var enchantments=item.getEnchantments();
+        return enchantments.keySet().stream().anyMatch(key->key.is(net.minecraft.world.item.enchantment.Enchantments.FORTUNE)
+            &&enchantments.getLevel(key)>0);
     }
     private static boolean silk(ItemStack item){
         for(var enchantment:item.getEnchantments().keySet())

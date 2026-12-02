@@ -173,6 +173,7 @@ final class BorerOreTunnel {
 					&& !engine.isUnsafeFloorMine(c,p,singleTap)) {
 				var hit = BorerAim.clipView(c,p);
 				if (hit != null && singleTap.equals(hit.getBlockPos()) && BorerAim.hitInReach(p,hit)) {
+					if (!engine.place.selectMiningTool(c,p,singleTap)) return true;
 					singleRetried = true;
 					try { instant.finishRepeat(singleTap,hit.getDirection()); }
 					catch (IllegalStateException error) {

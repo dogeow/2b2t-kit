@@ -5,6 +5,14 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BorerControlPolicyTest {
+	@Test void redstoneAndGravelRequireAnExactActiveOreSelection() {
+		assertTrue(BorerControlPolicy.selectedTarget("ORE","REDSTONE","ORE","REDSTONE"));
+		assertTrue(BorerControlPolicy.selectedTarget("ORE","GRAVEL","ORE","GRAVEL"));
+		assertFalse(BorerControlPolicy.selectedTarget("ORE","REDSTONE","ORE","REDSTONE,DIAMOND"));
+		assertFalse(BorerControlPolicy.selectedTarget("ORE","REDSTONE","AREA","REDSTONE"));
+		assertFalse(BorerControlPolicy.selectedTarget("ORE","DIAMOND","ORE","DIAMOND"));
+	}
+
 	@Test void nativeStartRequiresOwnedHealthyGroundedGravelOnlyHandoff() {
 		assertNull(BorerControlPolicy.startRejection(true, true, true, true, true, true, true));
 		assertNotNull(BorerControlPolicy.startRejection(false, true, true, true, true, true, true));
