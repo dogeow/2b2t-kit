@@ -126,7 +126,7 @@ public final class KitRecordPages {
     public static void storage(Screen parent, KitConfig c) {
         StorageLifecycle.refresh(mc(), c);
         var list = new KitCollectionScreen<KitConfig.StorageSnapshot>(parent, c, "storage", "仓库记录", "本地快照，不代表箱子当前仍有相同物品",
-            () -> c.storageSnapshots, s -> StorageLifecycle.statusLabel(s) + " · " + StorageLabels.headline(s) + "  " + s.x + " " + s.y + " " + s.z,
+            () -> StorageLifecycle.shownRecords(mc(), c.storageSnapshots), s -> StorageLifecycle.statusLabel(s) + " · " + StorageLabels.headline(s) + "  " + s.x + " " + s.y + " " + s.z,
             s -> "X " + s.x + " Y " + s.y + " Z " + s.z + " · " + KitConfig.dimensionLabel(s.dimension) + "\n"
                 + StorageLabels.quantitySummary(s, "") + "\n" + StorageLabels.evidenceSummary(s) + "；点击查看全部内容",
             KitRecordPages::storageSearch).key(KitConfig.StorageSnapshot::scopedKey)

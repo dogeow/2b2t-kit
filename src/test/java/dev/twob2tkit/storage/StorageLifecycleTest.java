@@ -256,6 +256,45 @@ class StorageLifecycleTest {
         assertFalse(StorageLifecycle.canGuide(r, relay));
         assertFalse(StorageLifecycle.canGuide(r, home));
     }
+    @Test void newestSimpcraftObservationWinsBeforeItemSearchOnEitherAddress() {
+        var relay = new StorageLifecycle.Scope("127.0.0.1:25566", "", home.dimension(), home.seed());
+        var old = record();
+        old.server = relay.server();
+        old.worldSeed = home.seed();
+        old.items.add(new KitConfig.StoredItem("minecraft:bone_meal", "骨粉", 223));
+        var fresh = record();
+        fresh.worldSeed = home.seed();
+        fresh.items.clear();
+        fresh.lastSeenEpochMillis = 200;
+        var records = List.of(old, fresh);
+
+        for (var scope : List.of(home, relay)) {
+            var shown = StorageLifecycle.shownRecords(scope, records);
+            assertEquals(List.of(fresh), shown);
+            assertFalse(StorageLabels.searchIndex(shown.getFirst(), StorageLifecycle.canGuide(fresh, scope)).contains("骨粉"));
+        }
+        fresh.status = StorageLifecycle.MISSING;
+        assertEquals(List.of(fresh), StorageLifecycle.shownRecords(home, records));
+        assertEquals(2, old.items.size(), "The relay's stored snapshot is retained");
+    }
+
+    @Test void differentWorldsAndUnverifiedAliasesDoNotSuppressOneAnother() {
+        var direct = record();
+        direct.worldSeed = home.seed();
+        var relay = record();
+        relay.server = "127.0.0.1:25566";
+        var otherServer = record();
+        otherServer.server = "other.example";
+        otherServer.worldSeed = home.seed();
+        var records = List.of(direct, relay, otherServer);
+        assertEquals(records, StorageLifecycle.shownRecords(home, records));
+        relay.worldSeed = lobby.seed();
+        assertEquals(records, StorageLifecycle.shownRecords(home, records));
+        relay.worldSeed = home.seed();
+        relay.dimension = "minecraft:the_nether";
+        assertEquals(records, StorageLifecycle.shownRecords(home, records));
+    }
+
     @Test void anotherWorldOnTheSameServerAndDimensionCannotInvalidateARecord(){
         var r=record();r.worldSeed=home.seed();
         assertFalse(StorageLifecycle.observe(r,lobby,p->{throw new AssertionError("Another world must not be probed");},200));

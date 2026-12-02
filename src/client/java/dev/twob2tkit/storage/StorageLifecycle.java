@@ -109,12 +109,39 @@ public final class StorageLifecycle {
         if (same(record, current)) {
             return true;
         }
-        String recordedServer = serverKey(record.server);
-        boolean directAndRelay = ("simpcraft.com".equals(recordedServer) && "127.0.0.1:25566".equals(current.server))
-                || ("127.0.0.1:25566".equals(recordedServer) && "simpcraft.com".equals(current.server));
-        return directAndRelay && "".equals(record.worldId) && "".equals(current.worldId)
+        return isSimpcraftObservation(record, current);
+    }
+
+    private static boolean isSimpcraftAddress(String server) {
+        return "simpcraft.com".equals(server) || "127.0.0.1:25566".equals(server);
+    }
+
+    private static boolean isSimpcraftObservation(KitConfig.StorageSnapshot record, Scope current) {
+        return isSimpcraftAddress(serverKey(record.server)) && isSimpcraftAddress(current.server)
+                && "".equals(record.worldId) && "".equals(current.worldId)
                 && KitConfig.normalizeDimension(record.dimension).equals(current.dimension)
                 && !current.seed.isBlank() && current.seed.equals(seed(record));
+    }
+
+    /** Reconcile read-only results before filtering by item. Keep address-specific records on disk. */
+    public static List<KitConfig.StorageSnapshot> shownRecords(Minecraft client, List<KitConfig.StorageSnapshot> records) {
+        return shownRecords(scope(client), records);
+    }
+
+    static List<KitConfig.StorageSnapshot> shownRecords(Scope current, List<KitConfig.StorageSnapshot> records) {
+        if (current == null || !isSimpcraftAddress(current.server) || current.seed.isBlank()) return records;
+        var latest = new HashMap<String, KitConfig.StorageSnapshot>();
+        for (var record : records) {
+            if (isSimpcraftObservation(record, current)) {
+                latest.merge(record.key(), record, (previous, candidate) ->
+                    candidate.lastSeenEpochMillis > previous.lastSeenEpochMillis
+                        || (candidate.lastSeenEpochMillis == previous.lastSeenEpochMillis
+                            && current.server.equals(serverKey(candidate.server))) ? candidate : previous);
+            }
+        }
+        return records.stream()
+            .filter(record -> !isSimpcraftObservation(record, current) || latest.get(record.key()) == record)
+            .toList();
     }
 
     public static String statusLabel(KitConfig.StorageSnapshot record){

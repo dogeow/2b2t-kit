@@ -125,7 +125,7 @@ public final class KitMapLayers {
 
     private void refresh(Minecraft c, KitConfig config) {
         if (enabled.contains(Layer.STORAGE)) {
-            pins = config.storageSnapshots.stream().filter(s -> StorageLifecycle.canGuide(c, s))
+            pins = StorageLifecycle.shownRecords(c, config.storageSnapshots).stream().filter(s -> StorageLifecycle.canGuide(c, s))
                 .filter(s -> query.isBlank() || matchesQuery(KitRecordPages.storageSearch(s), query))
                 .map(s -> new Pin(s.x+.5, s.z+.5, STORAGE, StorageLabels.headline(s),
                     List.of(coordinates(s.x,s.y,s.z,s.dimension), StorageLabels.evidenceSummary(s),
