@@ -333,6 +333,15 @@ public final class KitClient implements ClientModInitializer {
 		return borer != null && borer.isActive() && !borer.isGoingHome() && !borer.isSceneryActive();
 	}
 
+	public static void manualStorageUse(Runnable use) {
+		if (instance != null && instance.containerAssistant != null) instance.containerAssistant.manualUse(use);
+		else use.run();
+	}
+
+	public static void storageServerContents(Minecraft client, int containerId) {
+		if (instance != null && instance.containerAssistant != null) instance.containerAssistant.serverContents(client, containerId);
+	}
+
 	/** 记住刚点的容器坐标。 */
 	public static void noteStorageClick(BlockPos pos) {
 		if (instance != null && instance.containerAssistant != null) {

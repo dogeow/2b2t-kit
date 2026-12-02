@@ -1,5 +1,7 @@
 package dev.twob2tkit.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.twob2tkit.KitClient;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
@@ -21,6 +23,14 @@ public abstract class MinecraftTickMixin {
 	@Inject(method = "tick", at = @At("HEAD"))
 	private void kit$tickBeforeMeteor(CallbackInfo info) {
 		KitClient.tickNavigation(Minecraft.getInstance());
+	}
+
+	/** The first use call consumes a queued press, unlike held or scripted use. */
+	@WrapOperation(method = "handleKeybinds", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/Minecraft;startUseItem()V", ordinal = 0))
+	private void kit$manualStorageUse(Minecraft client, Operation<Void> original) {
+		if (client.isWindowActive()) KitClient.manualStorageUse(() -> original.call(client));
+		else original.call(client);
 	}
 
 	/** Scripted mining drives the normal game-mode API once per tick, even unfocused. */

@@ -304,7 +304,7 @@ public final class BuildSupplyTask {
             var ray=BlockFaceTarget.visible(c,c.player.getEyePosition(),source,approachOnly?interactionFace:null,c.player.blockInteractionRange()-.1);
             if(ray==null)throw new IllegalStateException("Depot approach occluded or out of reach");
             if(approachOnly){if(standDistance>0&&c.player.position().distanceTo(ray.getLocation())>standDistance+.15)throw new IllegalStateException("Standing target not reached");phase="done";close(c);return;}
-            RotationAim.apply(c.player,RotationAim.lookAt(c.player,ray.getLocation()));KitClient.noteStorageClick(source);
+            RotationAim.apply(c.player,RotationAim.lookAt(c.player,ray.getLocation()));
             phase="opening";openingPending=true;openTick=tick;
             c.gameMode.useItemOn(c.player,InteractionHand.MAIN_HAND,ray);return;
         }

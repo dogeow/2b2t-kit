@@ -6,7 +6,6 @@ import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.game.GameProvider;
 import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.lang.reflect.Proxy;
@@ -22,7 +21,6 @@ class StorageLifecycleTest {
         FabricLoaderImpl.INSTANCE.setGameProvider(provider);
         net.minecraft.SharedConstants.tryDetectVersion();net.minecraft.server.Bootstrap.bootStrap();
     }
-    @BeforeEach void clearPendingPackets(){StorageLifecycle.blockUpdates.clear();}
     private final StorageLifecycle.Scope current=new StorageLifecycle.Scope("simpcraft.com","","minecraft:overworld");
     private final BlockPos position=new BlockPos(761016,65,797834);
     private KitConfig.StorageSnapshot record(){
@@ -153,29 +151,6 @@ class StorageLifecycleTest {
         assertEquals(300,r.lastSeenEpochMillis);assertEquals(300,r.lastVerifiedAt);
         assertEquals(64,r.items.getFirst().count);assertEquals(1,r.history.size());
     }
-    @Test void sectionPacketBurstInvalidatesImmediatelyButCopiesHistoryAndSavesOnlyOnceOnRefresh(){
-        var first=record();var second=record();second.x+=10;second.containerPositions.clear();
-        second.containerPositions.add(new int[]{second.x,second.y,second.z});
-        var records=List.of(first,second);var saves=new AtomicInteger();var reads=new AtomicInteger();
-        for(int i=0;i<4096;i++)assertTrue(StorageLifecycle.markBlockUpdated(records,current,
-            i%2==0?position:new BlockPos(second.x,second.y,second.z),200+i));
-        for(var r:records){
-            assertEquals(StorageLifecycle.RECHECK,r.status);assertTrue(r.contentsDirty);
-            assertTrue(r.history.isEmpty(),"Packet callbacks must not copy inventory history");
-            assertEquals(100,r.lastSeenEpochMillis);assertEquals(100,r.lastVerifiedAt);
-            assertEquals(64,r.items.getFirst().count);assertTrue(r.note.contains("用户"));
-        }
-        assertEquals(0,saves.get());
-        assertEquals(2,StorageLifecycle.refresh(records,current,p->{reads.incrementAndGet();return box(p,first.blockId);},5000,saves::incrementAndGet));
-        assertEquals(1,saves.get());assertEquals(4,reads.get());
-        for(var r:records){
-            assertEquals(StorageLifecycle.RECHECK,r.status,"Same-shape replacements do not resurrect old contents");
-            assertEquals(1,r.history.size());assertEquals(StorageLifecycle.ACTIVE,r.history.getFirst().status);
-            assertFalse(r.history.getFirst().contentsDirty);assertEquals(64,r.history.getFirst().items.getFirst().count);
-        }
-        assertEquals(0,StorageLifecycle.refresh(records,current,p->box(p,first.blockId),5001,saves::incrementAndGet));
-        assertEquals(1,saves.get());
-    }
     @Test void routineStructureTimestampsAreDeferredWhileRemovalIsSavedAtOnce(){
         var r=record();r.lastStructureObservedAt=1_000;var saves=new AtomicInteger();var soon=new AtomicInteger();
         assertEquals(1,StorageLifecycle.refresh(List.of(r),current,p->box(p,r.blockId),70_000,saves::incrementAndGet,soon::incrementAndGet));
@@ -184,56 +159,14 @@ class StorageLifecycleTest {
         assertEquals(1,StorageLifecycle.refresh(List.of(r),current,p->air(),70_100,saves::incrementAndGet,soon::incrementAndGet));
         assertEquals(StorageLifecycle.MISSING,r.status);assertEquals(1,saves.get(),"removal reaches routing immediately");
     }
-    @Test void neighboringUpdateIsProvisionalUntilLoadedMatchingTopologyThenKeepsOriginalContentsConfidence(){
-        var r=record();var saves=new AtomicInteger();
-        assertTrue(StorageLifecycle.markBlockUpdated(List.of(r),current,position.north(),200));
-        assertEquals(StorageLifecycle.RECHECK,r.status);assertTrue(r.contentsDirty);
-        assertEquals(0,StorageLifecycle.refresh(List.of(r),current,p->box(p,r.blockId),300,saves::incrementAndGet));
-        assertEquals(StorageLifecycle.ACTIVE,r.status);assertFalse(r.contentsDirty);
-        assertEquals("",r.invalidReason);assertEquals("",r.contentsDirtyReason);assertEquals(0,r.contentsDirtyAt);
-        assertEquals(100,r.lastSeenEpochMillis);assertEquals(100,r.lastVerifiedAt);assertTrue(r.history.isEmpty());
-        assertEquals(0,saves.get(),"Settling a harmless neighbor update need not persist a transient marker");
-    }
-    @Test void unloadedPacketAffectedContainerStaysInvalidAndItsMarkerIsPersistedOnlyOnceUntilRechecked(){
-        var r=record();var saves=new AtomicInteger();
-        StorageLifecycle.markBlockUpdated(List.of(r),current,position.north(),200);
-        assertEquals(1,StorageLifecycle.refresh(List.of(r),current,p->unloaded(),300,saves::incrementAndGet));
-        assertEquals(StorageLifecycle.RECHECK,r.status);assertTrue(r.contentsDirty);assertTrue(r.history.isEmpty());
-        assertEquals(0,StorageLifecycle.refresh(List.of(r),current,p->unloaded(),301,saves::incrementAndGet));
-        assertEquals(1,saves.get());
-        assertEquals(1,StorageLifecycle.refresh(List.of(r),current,p->box(p,r.blockId),302,saves::incrementAndGet));
-        assertEquals(StorageLifecycle.ACTIVE,r.status);assertFalse(r.contentsDirty);assertEquals(2,saves.get());
-    }
-    @Test void directUpdateOfOtherDoubleChestHalfInvalidatesTheOriginalCombinedInventory(){
-        var r=doubleChest();var pair=Set.of(position,position.east());var saves=new AtomicInteger();
-        assertTrue(StorageLifecycle.markBlockUpdated(List.of(r),current,position.east().east(),200));
-        assertEquals(0,StorageLifecycle.refresh(List.of(r),current,p->new StorageLifecycle.Sight(true,true,r.blockId,pair),201,saves::incrementAndGet));
-        assertEquals(StorageLifecycle.ACTIVE,r.status);
-        assertTrue(StorageLifecycle.markBlockUpdated(List.of(r),current,position.east(),202));
-        assertEquals(1,StorageLifecycle.refresh(List.of(r),current,p->new StorageLifecycle.Sight(true,true,r.blockId,pair),203,saves::incrementAndGet));
-        assertEquals(StorageLifecycle.RECHECK,r.status);assertTrue(r.contentsDirty);
-        assertEquals(64,r.items.getFirst().count);assertEquals(1,r.history.size());assertEquals(1,saves.get());
-    }
-    @Test void aRealOpenAfterPacketInvalidationSupersedesThePendingMarker(){
-        var config=new KitConfig();var r=record();StorageLifecycle.normalize(r);config.storageSnapshots.add(r);
-        StorageLifecycle.markBlockUpdated(config.storageSnapshots,current,position,200);
-        var confirmed=record();StorageLifecycle.normalize(confirmed);confirmed.lastSeenEpochMillis=300;
-        confirmed.lastStructureObservedAt=300;config.patchStorageLabels(confirmed);
+    @Test void explicitStructureRefreshKeepsHistoricalInventoryAndIgnoresForeignRecords(){
+        var original=record();var foreign=record();foreign.server="other.example";
         var saves=new AtomicInteger();
-        assertEquals(0,StorageLifecycle.refresh(config.storageSnapshots,current,p->box(p,r.blockId),301,saves::incrementAndGet));
-        assertEquals(StorageLifecycle.ACTIVE,r.status);assertFalse(r.contentsDirty);
-        assertEquals(300,r.lastSeenEpochMillis);assertEquals(300,r.lastVerifiedAt);assertEquals(0,saves.get());
-        assertTrue(StorageLifecycle.blockUpdates.isEmpty());
-    }
-    @Test void packetMetadataInvalidationLeavesForeignAndUnrelatedRecordsUntouched(){
-        var r=record();var foreign=record();foreign.server="other.example";
-        assertFalse(StorageLifecycle.markBlockUpdated(List.of(r,foreign),current,position.above(2),200));
-        assertTrue(StorageLifecycle.markBlockUpdated(List.of(r,foreign),current,position,201));
-        assertEquals(StorageLifecycle.ACTIVE,foreign.status);assertFalse(foreign.contentsDirty);assertTrue(foreign.history.isEmpty());
-        var saves=new AtomicInteger();
-        StorageLifecycle.refresh(List.of(r,foreign),current,p->air(),202,saves::incrementAndGet);
-        assertEquals(StorageLifecycle.MISSING,r.status);assertEquals(StorageLifecycle.ACTIVE,foreign.status);
-        assertEquals(StorageLifecycle.ACTIVE,r.history.getFirst().status);assertEquals(1,saves.get());
+        assertEquals(1,StorageLifecycle.refresh(List.of(original,foreign),current,p->air(),202,saves::incrementAndGet));
+        assertEquals(StorageLifecycle.MISSING,original.status);assertEquals(StorageLifecycle.ACTIVE,foreign.status);
+        assertEquals(64,original.items.getFirst().count);assertEquals(100,original.lastSeenEpochMillis);
+        assertEquals(StorageLifecycle.ACTIVE,original.history.getFirst().status);
+        assertTrue(foreign.history.isEmpty());assertEquals(1,saves.get());
     }
     private final StorageLifecycle.Scope home=new StorageLifecycle.Scope("simpcraft.com","","minecraft:overworld","6aa7c3da");
     private final StorageLifecycle.Scope lobby=new StorageLifecycle.Scope("simpcraft.com","","minecraft:overworld","-72e6f1c3");
@@ -298,7 +231,6 @@ class StorageLifecycleTest {
     @Test void anotherWorldOnTheSameServerAndDimensionCannotInvalidateARecord(){
         var r=record();r.worldSeed=home.seed();
         assertFalse(StorageLifecycle.observe(r,lobby,p->{throw new AssertionError("Another world must not be probed");},200));
-        assertFalse(StorageLifecycle.markBlockUpdated(List.of(r),lobby,position,"minecraft:air",201));
         assertFalse(StorageLifecycle.same(r,lobby));assertTrue(StorageLifecycle.same(r,home));
         assertEquals(StorageLifecycle.ACTIVE,r.status);assertFalse(r.contentsDirty);assertTrue(r.history.isEmpty());
         assertTrue(StorageLifecycle.observe(r,home,p->air(),202));assertEquals(StorageLifecycle.MISSING,r.status);
@@ -306,7 +238,6 @@ class StorageLifecycleTest {
     @Test void unmarkedRecordIgnoresAbsenceUntilAWorldShowsItsExactContainer(){
         var r=record();
         assertFalse(StorageLifecycle.observe(r,lobby,p->air(),200),"A lobby at the same coordinates proves nothing");
-        assertFalse(StorageLifecycle.markBlockUpdated(List.of(r),lobby,position,"minecraft:air",201));
         assertFalse(StorageLifecycle.observe(r,lobby,p->box(p,"minecraft:barrel"),202));
         assertEquals("",r.worldSeed);assertEquals(StorageLifecycle.ACTIVE,r.status);assertTrue(r.history.isEmpty());
         assertTrue(StorageLifecycle.observe(r,home,p->box(p,r.blockId),203));
@@ -329,15 +260,5 @@ class StorageLifecycleTest {
         assertTrue(StorageLifecycle.observe(box,home,p->box(p,box.blockId),300));
         assertEquals(StorageLifecycle.MISSING,box.status,"A shulker box at the old spot may be a different box");
         assertTrue(StorageLifecycle.observe(box,home,p->box(p,box.blockId),301));assertEquals(StorageLifecycle.RECHECK,box.status);
-    }
-    @Test void resentStateOfTheSameBlockIsProvisionalWhileAReplacementStillRequiresRecheck(){
-        var r=record();r.blockId="minecraft:barrel";var saves=new AtomicInteger();
-        assertTrue(StorageLifecycle.markBlockUpdated(List.of(r),current,position,"minecraft:barrel",200));
-        assertEquals(0,StorageLifecycle.refresh(List.of(r),current,p->box(p,r.blockId),201,saves::incrementAndGet));
-        assertEquals(StorageLifecycle.ACTIVE,r.status);assertFalse(r.contentsDirty);assertTrue(r.history.isEmpty());
-        assertTrue(StorageLifecycle.markBlockUpdated(List.of(r),current,position,"minecraft:air",202));
-        assertTrue(StorageLifecycle.markBlockUpdated(List.of(r),current,position,"minecraft:barrel",203));
-        assertEquals(1,StorageLifecycle.refresh(List.of(r),current,p->box(p,r.blockId),204,saves::incrementAndGet));
-        assertEquals(StorageLifecycle.RECHECK,r.status);assertEquals(1,r.history.size());
     }
 }

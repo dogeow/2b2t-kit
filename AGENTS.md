@@ -44,10 +44,10 @@
 - 任务缺材料时，先查仓库记录，再决定采集、合成或请用户补充：
   `python3 decision-runtime/kit_cli.py storage find --item iron_ingot --item coal`（只读，不开箱、不发送动作；游戏未运行时加 `--server simpcraft.com`）。
   不知道物品 id 或要找附魔书时用 `storage find --match mending`（按名称、id、附魔文字搜索）。
-- 结果只列当前服务器和维度的记录；`confirmed=false` 表示箱子附近有过变化，需要开箱复核。`confirmed_total` 才是较可信的数量。
+- 结果只列当前服务器和维度的记录；`confirmed=false` 表示缓存未经确认或容器结构已变化，需要手动开箱复核。`confirmed_total` 才是较可信的数量。
 - `count` 是箱里散放、可直接取的数量；`packed` 是箱内潜影盒里的数量，要走潜影盒取料流程，不能当作散货。`unknown_shulker_containers` 是旧版本记录、盒内物品未知的箱子数，需要开箱一次才会补全。
 - 取料走 `kit_cli.py materials start --item <id> --count N`，只读核对用 `materials stock --depot x y z --out ...`；不要自己解析 `twob2tkit.json` 后直接点箱子。
-- 仓库记录只说明去哪里找，不证明有货，以实际开箱看到的槽位为准。开箱、存取和关箱时 Kit 会自动更新记录，箱子关着时的变化看不到。
+- 仓库记录只说明去哪里找，不证明有货，以实际开箱看到的槽位为准。玩家手动开箱收到服务器内容后，Kit 记录这次开箱、期间的存取和关箱前的内容。后台方块更新与自动取料不刷新库存快照。
 
 ## Minecraft 知识库
 

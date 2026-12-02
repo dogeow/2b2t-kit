@@ -11,31 +11,11 @@ import java.util.*;
 /** Storage observations are scoped evidence, never permission to invent contents or delete history. */
 public final class StorageLifecycle {
     public static final String ACTIVE="active", MISSING="missing", RECHECK="recheck", UNKNOWN="unknown_scope";
-    private static boolean dirty;
-    private static int ticks;
-    private static Object observedLevel;
-    private static final String PACKET_RECHECK="容器附近收到服务器更新，结构和库存待复核";
     private static final String GONE="当前世界已加载位置没有容器",REAPPEARED="原位置重新出现容器，历史库存待确认";
     static final String MISJUDGED="曾在同服其他世界被误判为移除；结构已复核，库存待开箱确认";
     /** Login/respawn hashed seed: the only client-visible mark separating worlds that share one address and dimension id. */
     private static volatile String worldMark="";
-    public static void worldMark(long hashedSeed,boolean flat){worldMark=Long.toHexString(hashedSeed)+(flat?"f":"");dirty=true;}
-    static final Map<KitConfig.StorageSnapshot,BlockUpdate> blockUpdates=new IdentityHashMap<>();
-    static final class BlockUpdate {
-        final String status,invalidReason,contentsDirtyReason;
-        final boolean contentsDirty;
-        final long contentsDirtyAt;
-        boolean direct,persisted;
-        BlockUpdate(KitConfig.StorageSnapshot record,boolean direct){
-            status=record.status;invalidReason=record.invalidReason;contentsDirty=record.contentsDirty;
-            contentsDirtyReason=record.contentsDirtyReason;contentsDirtyAt=record.contentsDirtyAt;
-            this.direct=direct;
-        }
-        void restore(KitConfig.StorageSnapshot record){
-            record.status=status;record.invalidReason=invalidReason;record.contentsDirty=contentsDirty;
-            record.contentsDirtyReason=contentsDirtyReason;record.contentsDirtyAt=contentsDirtyAt;
-        }
-    }
+    public static void worldMark(long hashedSeed,boolean flat){worldMark=Long.toHexString(hashedSeed)+(flat?"f":"");}
     private StorageLifecycle(){}
     record Scope(String server,String worldId,String dimension,String seed){
         /** No world mark: such a scope can identify a record but never prove a container absent. */
@@ -186,7 +166,6 @@ public final class StorageLifecycle {
     static boolean observe(KitConfig.StorageSnapshot record,Scope scope,World world,long now){
         if(!same(record,scope))return false;
         if(!bound(record,scope))return adopt(record,scope,world,now);
-        pendingUpdate(record); // A real menu may already have replaced the provisional invalidation.
         var parts=positions(record);if(parts.isEmpty())return transition(record,RECHECK,"容器组合记录不完整，请重新开箱",now);
         var seen=new LinkedHashMap<BlockPos,Sight>();
         for(var pos:parts)seen.put(pos,world.at(pos));
@@ -206,18 +185,6 @@ public final class StorageLifecycle {
         boolean matching=primary.blockId.equals(record.blockId)&&parts.equals(primary.parts)
             &&seen.values().stream().allMatch(v->v.container&&v.blockId.equals(record.blockId)&&parts.equals(v.parts));
         if(!matching)return transition(record,RECHECK,"容器类型或双箱组合已变化，旧库存待复核",now);
-        var update=blockUpdates.remove(record);
-        if(update!=null){
-            update.restore(record);
-            if(update.direct)
-                return transition(record,RECHECK,"已记录的容器位置收到服务器更新，历史库存待确认",now);
-            // A neighboring update is only provisional: fully loaded matching topology settles it.
-            boolean changed=update.persisted;
-            if(now-record.lastStructureObservedAt>=60_000||record.lastStructureObservedAt==0){
-                record.lastStructureObservedAt=now;changed=true;
-            }
-            return changed;
-        }
         if(MISSING.equals(record.status))return transition(record,RECHECK,REAPPEARED,now);
         // Matching topology neither refreshes contents nor overwrites the original dirty reason.
         if(now-record.lastStructureObservedAt>=60_000||record.lastStructureObservedAt==0){
@@ -248,81 +215,22 @@ public final class StorageLifecycle {
     /**
      * @param save     for status or confidence changes that routing must see at once
      * @param saveSoon for routine "structure still there" timestamps, which would otherwise rewrite the
-     *                 whole config about once a second while standing near a base
+     *                 whole config during a read-only structure check
      */
     static int refresh(List<KitConfig.StorageSnapshot> records,Scope scope,World world,long now,Runnable save,Runnable saveSoon){
-        // Removed/replaced records must not leave retained references in the transient packet queue.
-        var retained=new HashSet<>(records);blockUpdates.keySet().removeIf(record->!retained.contains(record));
         int changed=0;boolean material=false;
         for(var record:records){
             String status=record.status;boolean dirtyBefore=record.contentsDirty;String seed=record.worldSeed;
             boolean changedRecord=observe(record,scope,world,now);
-            var update=pendingUpdate(record);
-            if(update!=null&&!update.persisted){update.persisted=true;changedRecord=true;material=true;}
             if(changedRecord){
                 changed++;
                 material|=!Objects.equals(status,record.status)||dirtyBefore!=record.contentsDirty||!Objects.equals(seed,record.worldSeed);
             }
         }
-        // All packet invalidations and structure observations share one persistence write.
         if(changed>0)(material?save:saveSoon).run();return changed;
-    }
-    /** Closed-container maintenance runs independently of which UI is open. */
-    public static void tick(Minecraft c,KitConfig config){
-        if(c==null||c.level==null){observedLevel=null;return;}
-        if(observedLevel!=c.level){observedLevel=c.level;dirty=true;}
-        if(dirty||++ticks%20==0){dirty=false;refresh(c,config);}
-    }
-    /** Called only from authoritative server block-update packet tails. */
-    public static void blockUpdated(Minecraft c,BlockPos position,net.minecraft.world.level.block.state.BlockState state){
-        if(c==null||c.level==null||position==null)return;
-        var config=KitClient.config();if(config==null||config.storageSnapshots==null)return;
-        String blockId=state==null?null:BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-        dirty|=markBlockUpdated(config.storageSnapshots,scope(c),position,blockId,System.currentTimeMillis());
-    }
-    /** Packet callbacks touch metadata only; world reads, history copies and saves belong to refresh. */
-    static boolean markBlockUpdated(List<KitConfig.StorageSnapshot> records,Scope scope,BlockPos position,long now){
-        return markBlockUpdated(records,scope,position,null,now);
-    }
-    /**
-     * A resent or property-only state of the recorded block (barrel lid, hopper lock, the server's
-     * echo after every right click) is no replacement: it stays provisional like a neighboring update.
-     */
-    static boolean markBlockUpdated(List<KitConfig.StorageSnapshot> records,Scope scope,BlockPos position,String blockId,long now){
-        boolean affected=false;
-        for(var record:records){
-            if(!same(record,scope)||!bound(record,scope))continue;
-            int distance=Math.abs(record.x-position.getX())+Math.abs(record.y-position.getY())+Math.abs(record.z-position.getZ());
-            boolean direct=distance==0,nearby=distance<=1;
-            if(record.containerPositions!=null)for(var part:record.containerPositions){
-                if(part==null||part.length!=3)continue;
-                distance=Math.abs(part[0]-position.getX())+Math.abs(part[1]-position.getY())+Math.abs(part[2]-position.getZ());
-                direct|=distance==0;nearby|=distance<=1;
-            }
-            if(!nearby)continue;
-            direct&=blockId==null||!blockId.equals(record.blockId);
-            affected=true;var update=pendingUpdate(record);
-            if(update!=null){update.direct|=direct;continue;}
-            if(!ACTIVE.equals(record.status))continue;
-            blockUpdates.put(record,new BlockUpdate(record,direct));
-            record.status=RECHECK;record.invalidReason=PACKET_RECHECK;
-            record.contentsDirty=true;
-            if(record.contentsDirtyReason==null||record.contentsDirtyReason.isBlank()){
-                record.contentsDirtyReason=PACKET_RECHECK;record.contentsDirtyAt=now;
-            }
-        }
-        return affected;
-    }
-    private static BlockUpdate pendingUpdate(KitConfig.StorageSnapshot record){
-        var update=blockUpdates.get(record);
-        if(update!=null&&(!RECHECK.equals(record.status)||!PACKET_RECHECK.equals(record.invalidReason))){
-            blockUpdates.remove(record);return null;
-        }
-        return update;
     }
     public static boolean usable(Minecraft c,KitConfig.StorageSnapshot record){
         if(!sameScope(c,record))return false;
-        if(pendingUpdate(record)!=null)return false;
         if(observe(record,scope(c),world(c.level),System.currentTimeMillis()))KitClient.config().save();
         return ACTIVE.equals(record.status);
     }
@@ -344,18 +252,12 @@ public final class StorageLifecycle {
     }
     public static void inherit(KitConfig.StorageSnapshot previous,KitConfig.StorageSnapshot fresh){
         if(previous==null)return;
-        if(pendingUpdate(previous)!=null)archive(previous);
         normalize(previous);fresh.history=new ArrayList<>(previous.history);
         var entry=historical(previous);fresh.history.add(entry);while(fresh.history.size()>8)fresh.history.removeFirst();
         if(previous.note!=null&&!previous.note.isBlank())fresh.note=previous.note;
     }
     private static void archive(KitConfig.StorageSnapshot record){
-        var history=historical(record);var update=blockUpdates.remove(record);
-        if(update!=null){
-            history.status=update.status;history.contentsDirty=update.contentsDirty;
-            history.reason=update.contentsDirty&&update.contentsDirtyReason!=null&&!update.contentsDirtyReason.isBlank()
-                ?update.contentsDirtyReason:update.invalidReason;
-        }
+        var history=historical(record);
         if(record.history==null)record.history=new ArrayList<>();record.history.add(history);
         while(record.history.size()>8)record.history.removeFirst();
     }

@@ -7,20 +7,26 @@ import static org.junit.jupiter.api.Assertions.*;
 class StorageLifecycleWiringTest {
     private MethodNode method(String cls,String name)throws Exception{var node=new ClassNode();try(var in=getClass().getResourceAsStream("/dev/twob2tkit/"+cls+".class")){assertNotNull(in);new ClassReader(in).accept(node,0);}return node.methods.stream().filter(m->m.name.equals(name)).findFirst().orElseThrow();}
     private List<String> calls(String cls,String name)throws Exception{var result=new ArrayList<String>();for(var i:method(cls,name).instructions){if(i instanceof MethodInsnNode c)result.add(c.name);if(i instanceof InvokeDynamicInsnNode d)for(var arg:d.bsmArgs)if(arg instanceof Handle h&&h.getOwner().equals("dev/twob2tkit/"+cls)&&h.getName().startsWith("lambda$"))result.addAll(calls(cls,h.getName()));}return result;}
-    @Test void removalPacketsScheduleRecheckAndClosedMenusStillPollTheLifecycle()throws Exception{
-        assertTrue(calls("mixin/ConcreteBlockUpdatesMixin","kit$concreteBlockUpdate").contains("blockUpdated"));
-        assertTrue(calls("mixin/ConcreteBlockUpdatesMixin","kit$concreteSectionUpdate").contains("blockUpdated"));
-        var instructions=method("storage/ContainerAssistant","tick").instructions;
-        var first=java.util.stream.StreamSupport.stream(instructions.spliterator(),false).filter(i->i instanceof MethodInsnNode).map(i->(MethodInsnNode)i).findFirst().orElseThrow();
-        assertEquals("dev/twob2tkit/storage/StorageLifecycle",first.owner);assertEquals("tick",first.name);
-        assertTrue(calls("storage/ContainerAssistant","recordSnapshot").contains("capture"));
-        var packetCalls=calls("storage/StorageLifecycle","blockUpdated");
-        assertTrue(packetCalls.contains("markBlockUpdated"));
-        for(String forbidden:List.of("observe","world","save","hasChunkAt","getBlockState","archive")){
-            assertFalse(packetCalls.contains(forbidden),forbidden);
-            assertFalse(calls("storage/StorageLifecycle","markBlockUpdated").contains(forbidden),forbidden);
+    @Test void blockPacketsAndClosedMenusDoNotRunWarehouseMaintenance()throws Exception{
+        for (String handler : List.of("kit$concreteBlockUpdate","kit$concreteSectionUpdate")) {
+            assertFalse(calls("mixin/ConcreteBlockUpdatesMixin",handler).contains("blockUpdated"),handler);
         }
-        assertTrue(calls("storage/StorageLifecycle","tick").contains("refresh"));
+        var menuTick=calls("storage/ContainerAssistant","tick");
+        assertFalse(menuTick.contains("refresh"));
+        assertFalse(menuTick.contains("getStateId"),"Menu contents must be acknowledged by the server, never inferred from time");
+        assertTrue(menuTick.contains("recordSnapshot"));
+    }
+    @Test void onlyAPlayerUseBindingAndMatchingServerMenuCanStartRecording()throws Exception{
+        var use=method("mixin/MinecraftTickMixin","kit$manualStorageUse");
+        assertTrue(use.visibleAnnotations.stream().anyMatch(a->a.desc.endsWith("/WrapOperation;")
+            && a.values.toString().contains("handleKeybinds")));
+        assertTrue(calls("mixin/MinecraftTickMixin","kit$manualStorageUse").contains("manualStorageUse"));
+        assertFalse(calls("automation/BuildSupplyTask","tick").contains("noteStorageClick"));
+        assertTrue(calls("mixin/BucketInventoryUpdatesMixin","kit$bucketContent").contains("storageServerContents"));
+        var open=calls("storage/ContainerAssistant","serverContents");
+        assertTrue(open.containsAll(List.of("getMenu","isSupported","canonicalPos","recordSnapshot")));
+        assertTrue(calls("storage/ContainerAssistant","recordSnapshot").contains("capture"));
+        assertTrue(calls("storage/ContainerAssistant","resetOpenContainer").contains("recordSnapshot"));
     }
     @Test void cachedChunksCannotSupplyContainerAbsenceEvidence()throws Exception{
         var worldCalls=calls("storage/StorageLifecycle","world");

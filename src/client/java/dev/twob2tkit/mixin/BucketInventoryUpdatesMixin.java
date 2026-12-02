@@ -1,5 +1,6 @@
 package dev.twob2tkit.mixin;
 
+import dev.twob2tkit.KitClient;
 import dev.twob2tkit.automation.AutomationBridge;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -29,7 +30,11 @@ public abstract class BucketInventoryUpdatesMixin {
     private void kit$bucketContent(ClientboundContainerSetContentPacket packet,CallbackInfo info) {
         var c=Minecraft.getInstance();
         AutomationBridge.serverFurnaceContent(this, packet.containerId(), packet.items());
-        if((Object)this!=c.getConnection()||c.player==null||packet.containerId()!=0)return;
+        if((Object)this!=c.getConnection()||c.player==null)return;
+        if(packet.containerId()!=0){
+            KitClient.storageServerContents(c,packet.containerId());
+            return;
+        }
         for(int slot=9;slot<45&&slot<packet.items().size();slot++)
             AutomationBridge.serverBucketInventory(this,0,slot,false,packet.items().get(slot));
     }

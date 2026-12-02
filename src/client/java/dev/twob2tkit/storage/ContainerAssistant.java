@@ -13,7 +13,8 @@ import net.minecraft.world.inventory.HopperMenu;
 import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.client.player.LocalPlayer;
+import java.util.concurrent.TimeUnit;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -26,7 +27,7 @@ import dev.twob2tkit.adventure.ActivityRequirements;
 
 /** 开箱记录快照，并按标签自动补货。 */
 public final class ContainerAssistant {
-	private static final int CLICK_REMEMBER_TICKS = 60;
+	private static final long OPEN_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(3);
 
 	private final KitConfig config;
 	private BlockPos openedPosition;
@@ -34,106 +35,95 @@ public final class ContainerAssistant {
 	private String lastFingerprint = "";
 	private AbstractContainerMenu openedMenu;
 	private ClientLevel openedLevel;
+	private LocalPlayer openedPlayer;
 	private String openedTitle = "";
-	private boolean contentsSeen;
 	private int ticksInContainer;
 	private int takeCooldown;
 	private boolean restockReported;
 	private ActivityRequirements.Requirement pendingRequirement;
 	private int pendingBeforeCount;
 	private String pendingItemName = "";
-	private BlockPos lastClickedStorage;
-	private int lastClickedAge = 999;
-	/** 按配置构造开箱助手。 */
+	private record PendingOpen(ClientLevel level, LocalPlayer player, BlockPos pos, long clickedAt) {}
+	private PendingOpen pendingOpen;
+	private boolean manualUse;
+
 	public ContainerAssistant(KitConfig config) {
 		this.config = config;
 	}
 
-	/** 记下刚右键的存储方块。 */
-	public void rememberClickedStorage(BlockPos pos) {
-		if (pos == null) return;
-		Minecraft client = Minecraft.getInstance();
-		if (client.level == null || !StorageLabels.isStorageBlock(client.level, pos)) return;
-		lastClickedStorage = pos.immutable();
-		lastClickedAge = 0;
+	/** Only vanilla input dispatch for the use binding carries manual provenance. */
+	public void manualUse(Runnable use) {
+		boolean previous = manualUse;
+		manualUse = true;
+		try {
+			use.run();
+		} finally {
+			manualUse = previous;
+		}
 	}
 
-	/** 开箱时快照并可自动补货。 */
-	public void tick(Minecraft client) {
-        StorageLifecycle.tick(client,config);
-        if(dev.twob2tkit.automation.AutomationBridge.idleSupplyMenuPending())return;
-		if (client.player == null || client.level == null) {
-			resetOpenContainer();
+	public void rememberClickedStorage(BlockPos pos) {
+		Minecraft client = Minecraft.getInstance();
+		if (!manualUse) {
+			if (pendingOpen != null && StorageLabels.isStorageBlock(client.level, pos)) pendingOpen = null;
 			return;
 		}
-		if (!(client.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
-			resetOpenContainer();
-			if (lastClickedAge < 1000) lastClickedAge++;
-			return;
-		}
-		AbstractContainerMenu menu = screen.getMenu();
-		if (!isSupported(menu)) {
-			resetOpenContainer();
-			return;
-		}
+		pendingOpen = client.player != null && client.gui.screen() == null
+			&& StorageLabels.isStorageBlock(client.level, pos)
+			? new PendingOpen(client.level, client.player, pos.immutable(), System.nanoTime())
+			: null;
+	}
 
-		if (openedMenu != menu || openedLevel != client.level) {
+	/** Bind a manual click to the first authoritative contents packet for its actual menu. */
+	public void serverContents(Minecraft client, int containerId) {
+		if (pendingOpen == null || containerId <= 0 || client.player == null
+			|| !(client.gui.screen() instanceof AbstractContainerScreen<?> screen)) return;
+		AbstractContainerMenu menu = screen.getMenu();
+		if (client.player.containerMenu != menu || menu.containerId != containerId || menu == openedMenu) return;
+		PendingOpen click = pendingOpen;
+		pendingOpen = null;
+		if (!currentClick(client, click)
+			|| dev.twob2tkit.automation.AutomationBridge.idleSupplyMenuPending()
+			|| !isSupported(menu) || !StorageLabels.isStorageBlock(client.level, click.pos)) return;
+
+		resetOpenContainer();
+		openedLevel = client.level;
+		openedPlayer = client.player;
+		openedPosition = StorageLabels.canonicalPos(client.level, click.pos);
+		openedDimension = KitConfig.normalizeDimension(client.level.dimension().identifier().toString());
+		lastFingerprint = "\u0000";
+		openedMenu = menu;
+		openedTitle = screen.getTitle().getString();
+		recordSnapshot(client, openedTitle, menu);
+	}
+
+	private static boolean currentClick(Minecraft client, PendingOpen click) {
+		return client.level == click.level && client.player == click.player
+			&& System.nanoTime() - click.clickedAt <= OPEN_TIMEOUT_NANOS;
+	}
+
+	/** Refresh the contents of the already confirmed manual opening, including slot changes. */
+	public void tick(Minecraft client) {
+		if (pendingOpen != null && !currentClick(client, pendingOpen)) pendingOpen = null;
+		if (openedMenu == null) return;
+		if (client.player != openedPlayer || client.level != openedLevel || client.player.containerMenu != openedMenu
+			|| !(client.gui.screen() instanceof AbstractContainerScreen<?> screen) || screen.getMenu() != openedMenu) {
 			resetOpenContainer();
-			openedLevel = client.level;
-			openedPosition = resolveOpenedBlock(client);
-			openedDimension = KitConfig.normalizeDimension(
-				client.level.dimension().identifier().toString());
-			lastFingerprint = "\u0000";
-			openedMenu = menu;
-			openedTitle = screen.getTitle().getString();
-			contentsSeen = false;
-			ticksInContainer = 0;
-				takeCooldown = 0;
-				restockReported = false;
-				pendingRequirement = null;
-				pendingItemName = "";
+			return;
 		}
 
 		ticksInContainer++;
 		if (takeCooldown > 0) takeCooldown--;
-		// The menu opens empty; its slots are only real once the server's first contents packet arrives.
-		boolean arrived = contentsSeen || contentsArrived(client, menu, ticksInContainer);
-		if (openedPosition != null && arrived && (!contentsSeen || ticksInContainer % 10 == 0)) {
-			recordSnapshot(client, openedTitle, menu);
-		}
-		contentsSeen = arrived;
+		if (ticksInContainer % 10 == 0) recordSnapshot(client, openedTitle, openedMenu);
 		if (config.autoRestockFromOpenedContainers && takeCooldown == 0 && ticksInContainer >= 10
 			&& (KitClient.borer() == null || !KitClient.borer().isManagingInventory())
 			&& (KitClient.fisher() == null || !KitClient.fisher().isDepositing())) {
-			attemptAutoRestock(client, menu);
+			attemptAutoRestock(client, openedMenu);
 		}
 	}
 
-	/** 是否支持的容器菜单。 */
 	private boolean isSupported(AbstractContainerMenu menu) {
 		return menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu || menu instanceof HopperMenu;
-	}
-
-	/** 服务器首个内容包会把状态号推进到非零；兜底等 20 tick，真空箱也能记下。 */
-	static boolean contentsArrived(Minecraft client, AbstractContainerMenu menu, int ticks) {
-		if (menu.getStateId() != 0 || ticks >= 20) return true;
-		for (Slot slot : menu.slots) {
-			if (slot.container != client.player.getInventory() && slot.hasItem()) return true;
-		}
-		return false;
-	}
-
-	/** 解析当前打开的方块坐标。 */
-	private BlockPos resolveOpenedBlock(Minecraft client) {
-		if (lastClickedStorage != null && lastClickedAge <= CLICK_REMEMBER_TICKS
-			&& StorageLabels.isStorageBlock(client.level, lastClickedStorage)) {
-			return StorageLabels.canonicalPos(client.level, lastClickedStorage);
-		}
-		if (client.hitResult instanceof BlockHitResult hit
-			&& StorageLabels.isStorageBlock(client.level, hit.getBlockPos())) {
-			return StorageLabels.canonicalPos(client.level, hit.getBlockPos());
-		}
-		return null;
 	}
 
 	/** 把箱内物品记进仓库记录。 */
@@ -280,15 +270,15 @@ public final class ContainerAssistant {
 		if (openedMenu != null && openedPosition != null) {
 			// 快照每 10 tick 才记一次；关箱前最后几 tick 的取放在这里补记。
 			Minecraft client = Minecraft.getInstance();
-			if (contentsSeen && client.player != null && client.level == openedLevel) {
+			if (client.player == openedPlayer && client.level == openedLevel) {
 				recordSnapshot(client, openedTitle, openedMenu);
 			}
 			config.save();
 		}
 		openedMenu = null;
 		openedLevel = null;
+		openedPlayer = null;
 		openedTitle = "";
-		contentsSeen = false;
 		openedPosition = null;
 		openedDimension = "";
 		lastFingerprint = "";
