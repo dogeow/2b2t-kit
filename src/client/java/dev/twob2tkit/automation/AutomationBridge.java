@@ -528,7 +528,7 @@ public final class AutomationBridge {
     }
     /** Network disconnect is authoritative and fires before ordinary cleanup clears the lease. */
     public static void disconnected(Minecraft c){
-        OwnedBlankSignEditor.clear();EmptyChestRecovery.clear();
+        OwnedBlankSignEditor.clear();EmptyChestRecovery.clear();EmptyHopperRecovery.clear();
         materialMiningCleanupPending=false;releaseMaterialMiningLease();
         ProfessionalPrinter.stop(c,true);projectionBatch.reset();
         disconnectGuardCandidate=null;
@@ -1044,10 +1044,12 @@ public final class AutomationBridge {
     public static void serverFurnaceContent(Object sender,int menuId,java.util.List<ItemStack> items){
         EmptyFurnaceRecovery.content(Minecraft.getInstance(),sender,menuId,items);
         EmptyChestRecovery.content(Minecraft.getInstance(),sender,menuId,items);
+        EmptyHopperRecovery.content(Minecraft.getInstance(),sender,menuId,items);
     }
     public static void serverFurnaceSlot(Object sender,int menuId,int slot,ItemStack item){
         EmptyFurnaceRecovery.slot(Minecraft.getInstance(),sender,menuId,slot,item);
         EmptyChestRecovery.slot(Minecraft.getInstance(),sender,menuId,slot,item);
+        EmptyHopperRecovery.slot(Minecraft.getInstance(),sender,menuId,slot,item);
     }
     private static JsonObject guardScope;
     private static boolean guardBusy,healthRecoveryHold,materialDefensiveRise;
@@ -1741,6 +1743,10 @@ public final class AutomationBridge {
                 catch(Exception changed){finish(c,"waiting",changed.getMessage());return true;}
             if(active.has("recover_empty_chest")&&active.get("recover_empty_chest").getAsBoolean())
                 try{EmptyChestRecovery.validateMining(c,active,target);}
+                catch(Exception changed){finish(c,"waiting",changed.getMessage());return true;}
+            if(active.has("recover_empty_hopper")&&active.get("recover_empty_hopper").getAsBoolean())
+                try{EmptyHopperRecovery.validateMining(c,active,target,currentMaterialRequest(c,active)&&guardArmed()&&pveOnly()&&!guardBusy
+                        &&projectionBatch.active()&&projectionBatchCurrent(c)&&projectionBatch.positions().equals(Set.of(target)));}
                 catch(Exception changed){finish(c,"waiting",changed.getMessage());return true;}
             if(active.has("reset_empty_lectern")&&active.get("reset_empty_lectern").getAsBoolean())
                 try{VillagerTrading.requireEmptyLecternReset(c,active,target,session(c),str(active,"task_session"),currentMaterialRequest(c,active)&&guardArmed()&&pveOnly()&&!guardBusy);}
@@ -2872,6 +2878,7 @@ public final class AutomationBridge {
                     }
                     EmptyFurnaceRecovery.opening(c,currentMaterialRequest(c,r)?str(r,"task_session"):"",pos);
                     EmptyChestRecovery.opening(c,currentMaterialRequest(c,r)?str(r,"task_session"):"",pos);
+                    EmptyHopperRecovery.opening(c,currentMaterialRequest(c,r)?str(r,"task_session"):"",pos);
                     String expectedMenu=switch(BuiltInRegistries.BLOCK.getKey(c.level.getBlockState(pos).getBlock()).toString()){
                         case "minecraft:loom"->"LoomMenu";case "minecraft:stonecutter"->"StonecutterMenu";default->"";
                     };
@@ -2946,6 +2953,11 @@ public final class AutomationBridge {
             boolean furnaceRecovery=command.equals("mine_block")&&r.has("recover_empty_furnace")&&r.get("recover_empty_furnace").getAsBoolean();
             if(r.has("recover_empty_chest")&&(!r.get("recover_empty_chest").isJsonPrimitive()||!r.getAsJsonPrimitive("recover_empty_chest").isBoolean()))throw new IllegalArgumentException("Empty chest repair flag must be boolean");
             boolean chestRecovery=command.equals("mine_block")&&r.has("recover_empty_chest")&&r.get("recover_empty_chest").getAsBoolean();
+            if(r.has("recover_empty_hopper")&&(!r.get("recover_empty_hopper").isJsonPrimitive()||!r.get("recover_empty_hopper").getAsJsonPrimitive().isBoolean()))
+                throw new IllegalArgumentException("Empty hopper repair flag must be boolean");
+            boolean hopperRecovery=command.equals("mine_block")&&r.has("recover_empty_hopper")&&r.get("recover_empty_hopper").getAsBoolean();
+            if(hopperRecovery)for(String flag:new String[]{"recover_empty_furnace","recover_empty_chest","reset_empty_lectern","underwater_gravel","footing_gravel","dry_paving_guard","terrain_replace","dry_roof","controlled_water_release","below_flow","projected_wet_terrain"})
+                if(r.has(flag)&&r.get(flag).getAsBoolean())throw new IllegalArgumentException("Empty hopper repair cannot combine excavation exceptions");
             if(chestRecovery)for(String flag:new String[]{"recover_empty_furnace","reset_empty_lectern","underwater_gravel","footing_gravel","dry_paving_guard","terrain_replace","dry_roof","controlled_water_release","below_flow","projected_wet_terrain"})
                 if(r.has(flag)&&r.get(flag).getAsBoolean())throw new IllegalArgumentException("Empty chest repair cannot combine excavation exceptions");
 
@@ -2980,7 +2992,7 @@ public final class AutomationBridge {
             }
             boolean allowed=ContainerRecoveryPolicy.allowed(BuiltInRegistries.BLOCK.getKey(c.level.getBlockState(pos).getBlock()).toString(),recovery,c.player.getInventory().getFreeSlot()>=0?1:0);
             if(recovery && !allowed)throw new IllegalStateException("Shulker retrieval requires an actual shulker box and a free inventory slot");
-            if(c.level.getBlockEntity(pos)!=null && !allowed && !furnaceRecovery&&!lecternReset&&!chestRecovery)throw new IllegalStateException("Block entities and containers are protected");
+            if(c.level.getBlockEntity(pos)!=null && !allowed && !furnaceRecovery&&!lecternReset&&!chestRecovery&&!hopperRecovery)throw new IllegalStateException("Block entities and containers are protected");
             if(c.level.getBlockState(pos).getDestroySpeed(c.level,pos)<0 || c.level.isEmptyBlock(pos))throw new IllegalStateException("Target is not mineable");
             if(c.player.onGround() && c.player.blockPosition().below().equals(pos)){
                 boolean ownedMaterial=supervisionLease!=null&&str(supervisionLease,"kind").equals("materials")
@@ -3023,6 +3035,9 @@ public final class AutomationBridge {
             if(chestRecovery&&(underwater||dryRoof||controlledRelease||belowFlow||projectedWet||recovery||furnaceRecovery||lecternReset||dryPaving||terrainReplace))throw new IllegalArgumentException("Empty chest repair cannot combine excavation exceptions");
             if(chestRecovery)EmptyChestRecovery.prepare(c,r,pos,currentMaterialRequest(c,r)&&guardArmed()&&pveOnly()&&!guardBusy
                 &&c.player.getHealth()>=19&&c.player.getFoodData().getFoodLevel()>=18&&!KitKeys.manualMovementDown(c));
+            if(hopperRecovery)EmptyHopperRecovery.prepare(c,r,pos,
+                currentMaterialRequest(c,r)&&guardArmed()&&pveOnly()&&!guardBusy&&!KitKeys.manualMovementDown(c)
+                &&projectionBatch.active()&&projectionBatchCurrent(c)&&projectionBatch.positions().equals(Set.of(pos)));
             // A refused target must not stop work and invalidate the material lease.
             if(!terrainReplace&&!dryPaving)ordinaryMiningConfirmation.requireAvailable(c,session(c),pos);
             KitClient.stopWork("切换到指定方块修正");
@@ -4802,6 +4817,7 @@ public final class AutomationBridge {
         }
         j.add("menu",m);j.addProperty("map_audit_protocol",1);j.addProperty("map_create_protocol",1);
         j.addProperty("empty_chest_recovery_protocol",1);j.add("empty_chest_recovery",EmptyChestRecovery.snapshot(c));
+        j.addProperty("empty_hopper_recovery_protocol",1);j.add("empty_hopper_recovery",EmptyHopperRecovery.snapshot(c));
         j.addProperty("empty_furnace_recovery_protocol",1);j.add("empty_furnace_recovery",EmptyFurnaceRecovery.snapshot(c));
         j.addProperty("village_boat_protocol",1);j.addProperty("empty_lectern_reset_protocol",2);j.addProperty("villager_bread_drop_protocol",1);
         j.addProperty("boat_food_animal_recovery_protocol",1);
