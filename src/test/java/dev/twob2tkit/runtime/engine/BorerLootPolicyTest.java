@@ -13,6 +13,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 2026-08-25 13624 -53 9217，19→21 remaining=false，14 tick 收工，1.6 格外还掉着。
  */
 final class BorerLootPolicyTest {
+	@Test void pickupHopKeepsForwardOnlyWhenAboveStepWithAStillSafeLanding() {
+		var low = new net.minecraft.world.phys.AABB(.4, -52.2, .2, 1.0, -50.4, .8);
+		var above = low.move(0, .31, 0);
+		assertFalse(BorerLootPolicy.advancePickupHop(low, -52, -90, box -> true, pos -> 0));
+		assertTrue(BorerLootPolicy.advancePickupHop(above, -52, -90, box -> box.maxX > 1.20,
+			pos -> pos.getX() == 0 ? 1 : 0));
+		assertFalse(BorerLootPolicy.advancePickupHop(above, -52, -90, box -> false, pos -> 0));
+		assertFalse(BorerLootPolicy.advancePickupHop(above, -52, -90, box -> true, pos -> pos.getX() == 1 ? -1 : 0));
+		assertFalse(BorerLootPolicy.advancePickupHop(above, -52, -90, box -> true, pos -> pos.getX() == 1 ? 2 : 0));
+	}
+
 	@Test void clearGroundAndUnobstructedDropsNeverPulseJump() {
 		assertFalse(BorerLootPolicy.needsPickupHop(false,0,false));
 		assertFalse(BorerLootPolicy.needsPickupHop(false,-1,true));

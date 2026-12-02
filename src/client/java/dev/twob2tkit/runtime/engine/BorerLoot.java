@@ -41,6 +41,9 @@ final class BorerLoot {
 	private long nextNearbyScan, lastRouteProgress;
 	private BorerLootPolicy.Progress progress = new BorerLootPolicy.Progress();
 	private final BorerLootPolicy.HopControl hops = new BorerLootPolicy.HopControl();
+	private boolean carryingPickupHop;
+	private float pickupHopYaw;
+	private int pickupHopLandingY;
 	private final Map<BlockPos, Integer> clearanceStages = new HashMap<>();
 
 	BorerLoot(DefaultTunnelBorerEngine engine) {
@@ -93,6 +96,7 @@ final class BorerLoot {
 		sidestepSign = 1;
 		lastPickupTick = 0;
 		pickupWait = 0; clearanceStages.clear(); progress = new BorerLootPolicy.Progress(); hops.reset();
+		carryingPickupHop = false;
 		engine.walkRoute.clear();
 	}
 
@@ -207,6 +211,7 @@ final class BorerLoot {
 		}
 
 		if (loot.getId() != entityId) {
+			carryingPickupHop = false;
 			entityId = loot.getId();
 			targetTicks = 0;
 			stuckTicks = 0;
@@ -381,11 +386,24 @@ final class BorerLoot {
 		client.options.keyDown.setDown(false);
 	}
 
-	/** Preserve a planned blocker and release all movement until ordinary physics lands us. */
+	/** Finish a verified forward hop without retargeting a blocker in midair. */
 	private boolean waitForLanding(Minecraft client, LocalPlayer player) {
-		if (BorerFlight.isFlying(player) || player.onGround()) return false;
+		if (BorerFlight.isFlying(player) || player.onGround()) {
+			carryingPickupHop = false;
+			return false;
+		}
 		holdStill(client);
-		engine.overlay(client, "拾取起跳后等待落稳，保留挡路方块再清理", 0xFFFF55);
+		if (carryingPickupHop && BorerLootPolicy.advancePickupHop(player.getBoundingBox(), pickupHopLandingY,
+				pickupHopYaw, box -> client.level.noCollision(player, box),
+				column -> BorerHazards.pickupFallDepth(client, column, engine.miningConfirmation))) {
+			player.setYRot(pickupHopYaw);
+			player.setYHeadRot(pickupHopYaw);
+			engine.rememberOreMove(player);
+			client.options.keyUp.setDown(true);
+			engine.overlay(client, "拾取时跳上已复核的台阶", 0x55FFFF);
+		} else {
+			engine.overlay(client, "拾取起跳后等待落稳，保留挡路方块再清理", 0xFFFF55);
+		}
 		return true;
 	}
 
@@ -491,7 +509,13 @@ final class BorerLoot {
 			client.options.keyShift.setDown(false);
 			boolean allowed = BorerLootPolicy.groundHop(player.onGround(), moving || canDrop,
 				!lavaAhead && supported, bodyClear, canDrop ? hopNeeded : safeAscent);
-			client.options.keyJump.setDown(hops.press(client.level.getGameTime(), player.getX(), player.getY(), player.getZ(), allowed));
+			boolean jumping = hops.press(client.level.getGameTime(), player.getX(), player.getY(), player.getZ(), allowed);
+			client.options.keyJump.setDown(jumping);
+			if (jumping && safeAscent && !canDrop) {
+				carryingPickupHop = true;
+				pickupHopYaw = yaw;
+				pickupHopLandingY = player.blockPosition().getY() + 1;
+			}
 		}
 		client.options.keyUp.setDown(moving || canDrop);
 		client.options.keyLeft.setDown(false);

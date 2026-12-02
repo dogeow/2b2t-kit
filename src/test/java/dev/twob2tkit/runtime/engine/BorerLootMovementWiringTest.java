@@ -31,7 +31,7 @@ class BorerLootMovementWiringTest {
 		assertTrue(handle.indexOf("waitForLanding") < handle.indexOf("walk"));
 		assertTrue(handle.indexOf("waitForLanding") < handle.indexOf("visibleObstructionToward"));
 		var landing = calls("waitForLanding");
-		assertTrue(landing.containsAll(List.of("isFlying", "onGround", "holdStill")));
+		assertTrue(landing.containsAll(List.of("isFlying", "onGround", "holdStill", "advancePickupHop", "rememberOreMove")));
 		assertFalse(landing.contains("clearMiningTarget"));
 		assertFalse(landing.contains("setMiningTarget"));
 	}

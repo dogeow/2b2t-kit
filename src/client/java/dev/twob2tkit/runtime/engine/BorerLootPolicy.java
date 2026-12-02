@@ -3,6 +3,7 @@ package dev.twob2tkit.runtime.engine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 
+import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 
 /**
@@ -67,6 +68,15 @@ public final class BorerLootPolicy {
 	static boolean groundHop(boolean grounded, boolean moving, boolean supported, boolean bodyClear, boolean needed) {
 		return grounded && moving && supported && bodyClear && needed;
 	}
+	/** A jump may carry forward only once the feet clear the step and the landing still checks out. */
+	static boolean advancePickupHop(AABB body, int landingY, float yaw,
+			Predicate<AABB> clearBody, ToIntFunction<BlockPos> fallDepth) {
+		if (body.minY + .0001 < landingY) return false;
+		double angle = Math.toRadians(yaw);
+		AABB swept = body.expandTowards(-Math.sin(angle) * .22, 0, Math.cos(angle) * .22);
+		return clearBody.test(swept.deflate(.0001)) && safeApproach(swept, landingY, 1, fallDepth);
+	}
+
 	/** Two unsuccessful pulses at one location, with a release between them. Vertical bouncing is not progress. */
 	static final class HopControl {
 		private int attempts;
