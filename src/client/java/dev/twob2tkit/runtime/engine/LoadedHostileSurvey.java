@@ -74,6 +74,10 @@ final class LoadedHostileSurvey {
                 row.add("pos",point(entity.getX(),entity.getY(),entity.getZ()));
                 var bounds=entity.getBoundingBox();var box=new JsonObject();
                 box.add("min",point(bounds.minX,bounds.minY,bounds.minZ));box.add("max",point(bounds.maxX,bounds.maxY,bounds.maxZ));row.add("bounds",box);
+                if(entity instanceof net.minecraft.world.entity.monster.Shulker shulker){
+                    row.addProperty("attach_face",shulker.getAttachFace().getName());
+                    row.addProperty("passenger",shulker.isPassenger());
+                }
                 row.addProperty("main_hand",BuiltInRegistries.ITEM.getKey(living.getMainHandItem().getItem()).toString());
                 row.addProperty("off_hand",BuiltInRegistries.ITEM.getKey(living.getOffhandItem().getItem()).toString());
                 row.addProperty("head_item",BuiltInRegistries.ITEM.getKey(living.getItemBySlot(EquipmentSlot.HEAD).getItem()).toString());

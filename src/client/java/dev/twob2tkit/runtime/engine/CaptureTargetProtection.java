@@ -17,8 +17,9 @@ final class CaptureTargetProtection implements AutoCloseable {
     private MeteorPacketObservation veto;
     private String id="",blocked="";
     private String consumedReceiver="",receiverId="";
-    private boolean named,boatBound;
+    private boolean named,boatBound,shulkerTransport;
     private UUID expectedBoat;
+    private Entity authorizedCart;
     private long nextRead,lastValidated;
     private Path root;
 
@@ -59,7 +60,10 @@ final class CaptureTargetProtection implements AutoCloseable {
                 if(!(fromReceiver?CaptureTargetPolicy.owns(candidate,owner,now,false):CaptureTargetPolicy.admit(candidate,owner,now)))
                     throw new IllegalStateException("capture owner stale or unsafe");
                 var entity=find(c,candidate.target());
-                if(!subject(c,candidate,entity)||entity.getHealth()!=20)throw new IllegalStateException("healthy exact adult zombie unavailable");
+                if(!subject(c,candidate,entity)||!CaptureTargetPolicy.admissionHealth(candidate.type(),text(r,"purpose"),entity.getHealth()))
+                    throw new IllegalStateException("Exact eligible capture target unavailable");
+                if("minecraft:shulker".equals(candidate.type())&&(r.has("boat_uuid")||fromReceiver))
+                    throw new IllegalArgumentException("Shulker transport requires an explicitly selected seed");
                 var event=Class.forName("meteordevelopment.meteorclient.events.entity.player.AttackEntityEvent");
                 var entityField=event.getField("entity");var cancel=event.getMethod("setCancelled",boolean.class);
                 var meteor=Class.forName("meteordevelopment.meteorclient.MeteorClient");
@@ -70,7 +74,7 @@ final class CaptureTargetProtection implements AutoCloseable {
                         var target=(Entity)entityField.get(value);
                         boolean automatic=!c.options.keyAttack.isDown();
                         if(CaptureTargetPolicy.veto(scope==null?null:scope.target(),target.getUUID(),automatic,
-                                protects(target),target.isAlive()))cancel.invoke(value,true);
+                                protects(target),target.isAlive()) || automatic && protectedShulkerContact(c,target))cancel.invoke(value,true);
                     }catch(ReflectiveOperationException failure){close();publish(false,"attack veto unavailable");}
                 });
                 expectedBoat=r.has("boat_uuid")?UUID.fromString(text(r,"boat_uuid")):null;
@@ -80,6 +84,7 @@ final class CaptureTargetProtection implements AutoCloseable {
                     Files.writeString(temp,r.toString());Files.move(temp,request,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
                 }
                 scope=candidate;level=c.level;id=next;named=false;boatBound=false;
+                shulkerTransport=CaptureTargetPolicy.transportShulker(candidate.type(),text(r,"purpose"));
             }
             var entity=find(c,scope.target());
             if(entity!=null&&entity.hasCustomName()&&CaptureTargetPolicy.NAME.equals(entity.getName().getString()))named=true;
@@ -87,10 +92,10 @@ final class CaptureTargetProtection implements AutoCloseable {
             boatBound=CaptureTargetPolicy.aboardExpectedBoat(expectedBoat,vehicle==null?null:vehicle.getUUID(),
                 entity!=null&&entity.isPassenger(),vehicle instanceof net.minecraft.world.entity.vehicle.boat.AbstractBoat
                     &&!BuiltInRegistries.ENTITY_TYPE.getKey(vehicle.getType()).toString().contains("chest"),vehicle!=null&&vehicle.isAlive());
-            if(!named&&!boatBound&&c.gui.screen()!=null)throw new IllegalStateException("capture yielded to interface");
-            if(!CaptureTargetPolicy.owns(scope,owner,now,named||boatBound))throw new IllegalStateException("capture ownership ended");
+            if(!named&&!boatBound&&!shulkerTransport&&c.gui.screen()!=null)throw new IllegalStateException("capture yielded to interface");
+            if(!CaptureTargetPolicy.owns(scope,owner,now,named||boatBound||shulkerTransport))throw new IllegalStateException("capture ownership ended");
             if(entity!=null&&!subject(c,scope,entity))throw new IllegalStateException("capture subject changed");
-            lastValidated=now;publish(true,named?"named_same_owner":boatBound?"boat_bound_same_owner":"bounded_capture");
+            lastValidated=now;publish(true,shulkerTransport?"shulker_transport_same_owner":named?"named_same_owner":boatBound?"boat_bound_same_owner":"bounded_capture");
         }catch(Exception error){close();publish(false,error.getMessage()==null?error.getClass().getSimpleName():error.getMessage());}
     }
     boolean protects(Entity entity){
@@ -98,7 +103,26 @@ final class CaptureTargetProtection implements AutoCloseable {
         long age=System.currentTimeMillis()-lastValidated;
         return scope!=null&&veto!=null&&level==c.level&&entity.level()==level
             &&age>=0&&age<=300&&subject(c,scope,entity instanceof LivingEntity l?l:null)
-            &&(named||boatBound||System.currentTimeMillis()<=scope.expires());
+            &&(named||boatBound||shulkerTransport||System.currentTimeMillis()<=scope.expires());
+    }
+    private boolean protectedShulkerContact(Minecraft c,Entity target){
+        if(!shulkerTransport||scope==null)return false;
+        LivingEntity seed=find(c,scope.target());
+        if(seed==null||!protects(seed))return false;
+        if(target instanceof net.minecraft.world.entity.vehicle.minecart.Minecart && seed.getVehicle()==target)
+            return target!=authorizedCart;
+        // A normal sword swing against a nearby different mob could sweep the protected seed.
+        return target instanceof LivingEntity && c.player.getMainHandItem().is(net.minecraft.tags.ItemTags.SWORDS)
+            && target.getBoundingBox().inflate(1,.25,1).intersects(seed.getBoundingBox());
+    }
+    void attackTransportCart(Minecraft c,net.minecraft.world.entity.vehicle.minecart.Minecart cart,Entity seed){
+        if(!shulkerTransport||!protects(seed)||seed.getVehicle()!=cart||authorizedCart!=null)
+            throw new IllegalStateException("Original protected cart binding changed before attack");
+        authorizedCart=cart;
+        try{c.gameMode.attack(c.player,cart);}finally{authorizedCart=null;}
+    }
+    boolean protectsTransportSeed(Entity seed,String world,String lease,String task){
+        return shulkerTransport&&protects(seed)&&world.equals(scope.world())&&lease.equals(scope.lease())&&task.equals(scope.task());
     }
     private static LivingEntity find(Minecraft c,UUID uuid){
         for(var entity:c.level.entitiesForRendering())if(entity.getUUID().equals(uuid)&&entity instanceof LivingEntity living)return living;
@@ -172,7 +196,7 @@ final class CaptureTargetProtection implements AutoCloseable {
             var out=new JsonObject();out.addProperty("protocol",1);out.addProperty("runtime_version",EngineBuildVersion.VALUE);
             out.addProperty("time",System.currentTimeMillis());out.addProperty("active",active);out.addProperty("id",id);
             out.addProperty("entity_uuid",scope==null?"":scope.target().toString());out.addProperty("named",named);out.addProperty("state",reason);
-            out.addProperty("boat_bound",boatBound);out.addProperty("boat_uuid",expectedBoat==null?"":expectedBoat.toString());
+            out.addProperty("shulker_transport",shulkerTransport);out.addProperty("boat_bound",boatBound);out.addProperty("boat_uuid",expectedBoat==null?"":expectedBoat.toString());
             out.addProperty("receiver_id",receiverId);out.addProperty("receiver_consumed",receiverId.equals(consumedReceiver)&&!receiverId.isEmpty());
             out.addProperty("capture_expires_at",scope==null?0:scope.expires());
             Path temp=root.resolve("capture-target-state.json.writing"),dest=root.resolve("capture-target-state.json");
@@ -181,7 +205,7 @@ final class CaptureTargetProtection implements AutoCloseable {
     }
     @Override public void close(){
         if(!id.isEmpty())blocked=id;
-        scope=null;level=null;named=false;boatBound=false;expectedBoat=null;lastValidated=0;
+        authorizedCart=null;scope=null;level=null;named=false;boatBound=false;shulkerTransport=false;expectedBoat=null;lastValidated=0;
         if(veto!=null){veto.close();veto=null;}
     }
 }

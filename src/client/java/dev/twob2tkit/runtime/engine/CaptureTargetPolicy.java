@@ -22,7 +22,14 @@ final class CaptureTargetPolicy {
             &&(named||h.health()==20&&now<=s.expires());
     }
     static boolean admit(Scope s,Owner h,long now){return owns(s,h,now,false)&&s.revision()==h.revision()&&!h.busy();}
-    static boolean baitType(String type){return "minecraft:zombie".equals(type)||"minecraft:drowned".equals(type);}
+    static boolean baitType(String type){return "minecraft:zombie".equals(type)||"minecraft:drowned".equals(type)||"minecraft:shulker".equals(type);}
+    static boolean transportShulker(String type,String purpose){
+        return "minecraft:shulker".equals(type)&&"shulker_transport".equals(purpose);
+    }
+    static boolean admissionHealth(String type,String purpose,float health){
+        if ("minecraft:shulker".equals(type))return transportShulker(type,purpose)&&Float.isFinite(health)&&health>0;
+        return ("minecraft:zombie".equals(type)||"minecraft:drowned".equals(type))&&health==20;
+    }
     static boolean aboardExpectedBoat(UUID expected,UUID actual,boolean riding,boolean ordinaryBoat,boolean alive){
         return expected!=null&&expected.equals(actual)&&riding&&ordinaryBoat&&alive;
     }

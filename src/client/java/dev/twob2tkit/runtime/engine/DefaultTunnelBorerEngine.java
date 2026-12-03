@@ -119,6 +119,7 @@ public final class DefaultTunnelBorerEngine implements BorerEngine {
 	final BorerHost host;
 	final CaptureTargetProtection captureProtection = new CaptureTargetProtection();
     final EmptyBoatRecovery emptyBoatRecovery=new EmptyBoatRecovery();
+    final ShulkerCartUnload shulkerCartUnload=new ShulkerCartUnload();
     final ChannelWaterPlacement channelWaterPlacement=new ChannelWaterPlacement();
     final GuardMagmaSneak guardMagmaSneak=new GuardMagmaSneak();
 	private final SceneryExplorer scenery = new SceneryExplorer(this);
@@ -967,6 +968,7 @@ public final class DefaultTunnelBorerEngine implements BorerEngine {
         emptyBoatRecovery.tick(c,enabled&&!active);
         channelWaterPlacement.tick(c,enabled&&!active);
         captureProtection.tick(c,enabled&&!active);
+        shulkerCartUnload.tick(c,enabled&&!active,captureProtection);
         standaloneGuardEnabled=enabled;
         if(!active && !enabled && recoveryAscent.tick(c))return true;
 		if (active) { idleThermalAscent.cancel(c,"active_mining",false); return false; } // The running mining engine already owns this same combat object.
