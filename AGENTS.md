@@ -41,6 +41,7 @@
 
 ## 材料来源
 
+- 合成、熔炼和加工时，每种投入物都要在玩家背包中至少保留 1 个，供铜傀儡分类留样。把留样计入所需数量，原料不足时先补齐再加工。
 - 任务缺材料时，先查仓库记录，再决定采集、合成或请用户补充：
   `python3 decision-runtime/kit_cli.py storage find --item iron_ingot --item coal`（只读，不开箱、不发送动作；游戏未运行时加 `--server simpcraft.com`）。
   不知道物品 id 或要找附魔书时用 `storage find --match mending`（按名称、id、附魔文字搜索）。
