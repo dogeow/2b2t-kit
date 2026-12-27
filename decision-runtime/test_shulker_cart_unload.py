@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from shulker_cart_unload import _released_seed, _send
+from unittest import mock
+
+from shulker_cart_unload import _released_seed, _send, unload
 
 
 class ShulkerUnloadOutcomeTest(unittest.TestCase):
@@ -50,3 +52,65 @@ class ShulkerUnloadOutcomeTest(unittest.TestCase):
                 _send(SimpleNamespace(root=root), 'capture-target', {'id': 'new-seed', 'issued_at': 5000}, root/'new.json')
             self.assertEqual('active-seed', json.loads(command.read_text())['id'])
             self.assertFalse((root/'new.json').exists())
+
+    def test_corrupt_prior_command_fails_closed_while_corrupt_receipt_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'shulker-cart-unload.json').write_text('{bad json')
+            with self.assertRaisesRegex(RuntimeError, 'Unreadable prior shulker-cart-unload command'):
+                _send(SimpleNamespace(root=root), 'shulker-cart-unload',
+                      {'id': 'new-id', 'cart_uuid': 'cart', 'issued_at': 5000}, root/'new.json')
+            self.assertFalse((root/'new.json').exists())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'shulker-cart-unload-state.json').write_text('{half written')
+            req = {'id': 'ok-id', 'protocol': 2, 'cart_uuid': 'cart', 'issued_at': 5000}
+
+            class Client:
+                def __init__(self, r):
+                    self.root = r
+
+                def status(self):
+                    (Path(self.root)/'shulker-cart-unload-state.json').write_text(
+                        json.dumps({'id': 'ok-id', 'protocol': 2, 'time': 5001, 'phase': 'attack_sent'}))
+                    return {}
+
+            receipt = _send(Client(root), 'shulker-cart-unload', req, root/'journal.json')
+            self.assertEqual('attack_sent', receipt['phase'])
+
+    def test_unload_validates_wall_sends_protocol_2_and_checks_receipt_protocol(self):
+        cart_uuid = '11111111-1111-1111-1111-111111111111'
+        seed_uuid = '22222222-2222-2222-2222-222222222222'
+        stop = [8155, 70, -60467]
+
+        for bad_wall in ('up', 'down', '', None, 'northwest'):
+            with self.assertRaises(ValueError):
+                unload(SimpleNamespace(), cart_uuid, seed_uuid, stop, '/tmp/unused.json', temporary_wall=bad_wall)
+
+        state = {
+            'server': 'simpcraft.com', 'dimension': 'minecraft:overworld',
+            'world_session': 'w', 'player_uuid': 'p', 'guard_armed': True, 'guard_pve_only': True,
+            'supervision_lease': {'kind': 'materials', 'id': 'l', 'job_session': 't', 'world_session': 'w', 'revision': 3},
+            'game_interaction': {'interaction_serial': 7},
+        }
+        frame = {'vehicles': [{'id': 42, 'uuid': cart_uuid, 'type': 'minecraft:minecart',
+                               'passengers': [{'uuid': seed_uuid, 'type': 'minecraft:shulker'}]}]}
+        client = SimpleNamespace(root='/tmp', world='w', task='t', rev=3, status=lambda: state)
+
+        captured = {}
+        def fake_send(_client, op, req, _journal):
+            captured.update(req)
+            return {'id': req['id'], 'protocol': 1, 'time': req['issued_at'] + 10, 'phase': 'attack_sent'}
+
+        with mock.patch('shulker_cart_unload.read_frame', return_value=frame), \
+             mock.patch('shulker_cart_unload._send', side_effect=fake_send):
+            with self.assertRaisesRegex(RuntimeError, 'Unexpected shulker-cart-unload receipt protocol'):
+                unload(client, cart_uuid, seed_uuid, stop, '/tmp/j.json', temporary_wall='east')
+        self.assertEqual(2, captured['protocol'])
+        self.assertEqual('east', captured['temporary_wall'])
+
+        with mock.patch('shulker_cart_unload.read_frame', return_value=frame), \
+             mock.patch('shulker_cart_unload._send', return_value={'phase': 'rejected_preflight', 'detail': None}):
+            with self.assertRaisesRegex(RuntimeError, 'Cart attack was not acknowledged'):
+                unload(client, cart_uuid, seed_uuid, stop, '/tmp/j2.json')

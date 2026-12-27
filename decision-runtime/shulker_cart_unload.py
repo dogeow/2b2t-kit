@@ -30,8 +30,17 @@ def _send(client, operation, request, journal):
     root = Path(client.root)
     command = root / (operation + '.json')
     receipt_path = root / (operation + '-state.json')
-    old = json.loads(command.read_text()) if command.exists() else {}
-    previous = json.loads(receipt_path.read_text()) if receipt_path.exists() else {}
+    if command.exists():
+        try:
+            old = json.loads(command.read_text())
+        except ValueError as exc:
+            raise RuntimeError(f'Unreadable prior {operation} command; preserve the original intent') from exc
+    else:
+        old = {}
+    try:
+        previous = json.loads(receipt_path.read_text()) if receipt_path.exists() else {}
+    except (FileNotFoundError, ValueError):
+        previous = {}
     if old and old.get('id') != previous.get('id') and old.get('expires_at', 0) >= request['issued_at']:
         raise RuntimeError(f'Pending {operation} has no matching acknowledgement')
     if operation == 'capture-target' and previous.get('active') is True:
@@ -86,11 +95,13 @@ def _released_seed(state, frame, cart_uuid, seed_uuid, stop, sent_at):
     return None
 
 
-def unload(client, cart_uuid, seed_uuid, stop, journal):
+def unload(client, cart_uuid, seed_uuid, stop, journal, *, temporary_wall="west"):
     """Submit a single cart-only axe attack. Confirm removal and the same seed in the stop cell."""
     cart_uuid, seed_uuid = str(uuid.UUID(cart_uuid)), str(uuid.UUID(seed_uuid))
     if not isinstance(stop, (list, tuple)) or len(stop) != 3 or any(type(n) is not int for n in stop):
         raise ValueError('An integer [x,y,z] cart stop is required')
+    if temporary_wall not in ('west', 'east', 'north', 'south'):
+        raise ValueError('A horizontal temporary attachment wall is required')
     state, request = _request(client, 'unload-', 5000)
     frame = read_frame(client.root, state)
     cart = next((v for v in (frame or {}).get('vehicles', [])
@@ -98,11 +109,14 @@ def unload(client, cart_uuid, seed_uuid, stop, journal):
     if (not cart or len(cart['passengers']) != 1 or cart['passengers'][0]['uuid'] != seed_uuid
             or cart['passengers'][0].get('type') != 'minecraft:shulker'):
         raise RuntimeError('The exact shulker must be the only observed passenger of the stopped cart')
-    request.update(server=state['server'], dimension=state['dimension'], input_serial=state['game_interaction']['interaction_serial'],
+    request.update(protocol=2, temporary_wall=temporary_wall, server=state['server'], dimension=state['dimension'],
+                   input_serial=state['game_interaction']['interaction_serial'],
                    entity_id=cart['id'], cart_uuid=cart_uuid, shulker_uuid=seed_uuid, stop=list(stop))
     receipt = _send(client, 'shulker-cart-unload', request, journal)
     if receipt.get('phase') != 'attack_sent':
-        raise RuntimeError(receipt.get('detail', 'Cart attack was not acknowledged'))
+        raise RuntimeError(receipt.get('detail') or 'Cart attack was not acknowledged')
+    if receipt.get('protocol') != request['protocol']:
+        raise RuntimeError(f"Unexpected shulker-cart-unload receipt protocol: {receipt.get('protocol')!r}")
     until = time.monotonic() + 8
     previous = None
     while time.monotonic() < until:

@@ -10,6 +10,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
@@ -31,12 +32,35 @@ import net.minecraft.world.phys.Vec3;
 final class ShulkerCartUnload {
     private String last = "";
     private String stableRequest = "";
+    private ClientLevel stableLevel;
     private Vec3 stablePosition;
     private long stableSince, nextRead;
 
     private static String text(JsonObject o, String k) { return o.get(k).getAsString(); }
     private static long integer(JsonObject o, String k) { return o.get(k).getAsBigDecimal().longValueExact(); }
     private static boolean flag(JsonObject o, String k) { return o.has(k) && o.get(k).getAsBoolean(); }
+
+    private void resetStability() {
+        stableRequest = "";
+        stableLevel = null;
+        stablePosition = null;
+        stableSince = 0;
+    }
+
+    static boolean fresh(long now, long issued, long expires, long observed) {
+        return issued <= now && expires > now && expires - issued > 0 && expires - issued <= 5000
+            && observed <= now && now - observed <= 1000;
+    }
+
+    static Direction horizontalWall(JsonObject r) {
+        if (r == null || !r.has("temporary_wall") || !r.get("temporary_wall").isJsonPrimitive()
+                || !r.getAsJsonPrimitive("temporary_wall").isString())
+            throw new IllegalArgumentException("A horizontal temporary attachment wall is required");
+        var wall = Direction.byName(r.get("temporary_wall").getAsString());
+        if (wall == null || wall.getAxis().isVertical())
+            throw new IllegalArgumentException("A horizontal temporary attachment wall is required");
+        return wall;
+    }
 
     static boolean settled(Vec3 cart, Vec3 velocity, Vec3 passenger, BlockPos stop) {
         return Math.hypot(cart.x - (stop.getX() + .5), cart.z - (stop.getZ() + .5)) <= .22
@@ -71,15 +95,32 @@ final class ShulkerCartUnload {
         return null;
     }
 
-    private static boolean safeLanding(Minecraft c, BlockPos stop) {
-        var chunk=c.level.getChunkSource().getChunk(stop.getX()>>4,stop.getZ()>>4,ChunkStatus.FULL,false);
-        if (!LoadedServerChunkEvidence.isServerChunk(c.level,chunk)) return false;
-        // A temporary full support replaces the removed rail. The tester removes that support
-        // separately only after witnessing dismount; this action leaves the floor and roof alone.
-        return c.level.isEmptyBlock(stop) && c.level.getFluidState(stop).isEmpty()
-            && c.level.getBlockState(stop.below()).is(Blocks.SMOOTH_STONE)
-            && c.level.getBlockState(stop.above()).isFaceSturdy(c.level,stop.above(),Direction.DOWN)
-            && c.level.getFluidState(stop.above()).isEmpty();
+    static boolean landingGeometry(boolean stopClear, boolean floorSolid, boolean roofSturdy,
+                                   boolean temporaryWallSolid, boolean oppositeClear,
+                                   boolean shellSpaceUnobstructed) {
+        return stopClear && floorSolid && roofSturdy && temporaryWallSolid
+            && oppositeClear && shellSpaceUnobstructed;
+    }
+
+    private static boolean safeLanding(Minecraft c, BlockPos stop, Direction wall, Shulker seed) {
+        if (wall.getAxis().isVertical()) return false;
+        var support=stop.relative(wall);
+        var opening=stop.relative(wall.getOpposite());
+        for (BlockPos cell : List.of(stop,support,opening)) {
+            var chunk=c.level.getChunkSource().getChunk(cell.getX()>>4,cell.getZ()>>4,ChunkStatus.FULL,false);
+            if (!LoadedServerChunkEvidence.isServerChunk(c.level,chunk)) return false;
+        }
+        // The temporary wall provides an immediately valid attachment side while floor and
+        // ceiling are both solid. Until its opposite side is vacant and free of collidable
+        // entities, the shell cannot open and the dismounted shulker may teleport away.
+        var shellSpace=new AABB(stop).minmax(new AABB(opening)).deflate(1.0E-6);
+        return landingGeometry(c.level.isEmptyBlock(stop) && c.level.getFluidState(stop).isEmpty(),
+            c.level.getBlockState(stop.below()).is(Blocks.SMOOTH_STONE),
+            c.level.getBlockState(stop.above()).isFaceSturdy(c.level,stop.above(),Direction.DOWN)
+                && c.level.getFluidState(stop.above()).isEmpty(),
+            c.level.getBlockState(support).is(Blocks.SMOOTH_STONE),
+            c.level.isEmptyBlock(opening) && c.level.getFluidState(opening).isEmpty(),
+            c.level.noCollision(seed,shellSpace));
     }
 
     private static boolean nearbyThreat(Minecraft c, Minecart cart, Shulker seed) {
@@ -91,8 +132,13 @@ final class ShulkerCartUnload {
     }
 
     void tick(Minecraft c, boolean enabled, CaptureTargetProtection protection) {
+        if (!enabled || c.player==null || c.level==null || c.gameMode==null) {
+            resetStability();
+            return;
+        }
+        if (stableLevel!=c.level) resetStability();
         long now=System.currentTimeMillis();
-        if (!enabled || c.player==null || c.level==null || c.gameMode==null || now<nextRead) return;
+        if (now<nextRead) return;
         nextRead=now+100;
         Path root=c.gameDirectory.toPath().resolve("config/twob2tkit/automation");
         Path file=root.resolve("shulker-cart-unload.json");
@@ -103,7 +149,7 @@ final class ShulkerCartUnload {
             var r=JsonParser.parseString(Files.readString(file)).getAsJsonObject();
             id=text(r,"id");
             if (id.equals(last)) return;
-            if (!id.matches("[A-Za-z0-9_-]{1,96}") || integer(r,"protocol")!=1)
+            if (!id.matches("[A-Za-z0-9_-]{1,96}") || integer(r,"protocol")!=2)
                 throw new IllegalArgumentException("Invalid shulker cart unload protocol");
             UUID cartId=UUID.fromString(text(r,"cart_uuid")),seedId=UUID.fromString(text(r,"shulker_uuid"));
             claim=root.resolve("shulker-cart-unload-claim-"+cartId+".json");
@@ -122,8 +168,9 @@ final class ShulkerCartUnload {
                     || !flag(host,"guard_armed") || !flag(host,"guard_pve_only") || flag(host,"guard_busy")
                     || flag(host,"manual_movement") || flag(host,"navigating") || flag(host,"health_recovery_hold")
                     || flag(host.getAsJsonObject("safety_hold"),"active")
-                    || !EmptyBoatRecoveryPolicy.fresh(now,integer(r,"issued_at"),integer(r,"expires_at"),integer(host,"time")))
+                    || !fresh(now,integer(r,"issued_at"),integer(r,"expires_at"),integer(host,"time")))
                 throw new IllegalStateException("Current idle guarded material owner required");
+            var wall=horizontalWall(r);
             var xyz=r.getAsJsonArray("stop");
             if (xyz.size()!=3) throw new IllegalArgumentException("Expected integer stop [x,y,z]");
             var stop=new BlockPos(xyz.get(0).getAsBigDecimal().intValueExact(),xyz.get(1).getAsBigDecimal().intValueExact(),xyz.get(2).getAsBigDecimal().intValueExact());
@@ -144,32 +191,36 @@ final class ShulkerCartUnload {
                     || !(axe.is(Items.DIAMOND_AXE)||axe.is(Items.NETHERITE_AXE)) || axe.getMaxDamage()-axe.getDamageValue()<=32
                     || c.player.getAttributeValue(Attributes.ATTACK_DAMAGE)<=5 || c.player.getAttackStrengthScale(0)<.99F
                     || !cart.onGround() || !settled(cart.position(),cart.getDeltaMovement(),seed.position(),stop)
-                    || !safeLanding(c,stop) || nearbyThreat(c,cart,seed))
+                    || !safeLanding(c,stop,wall,seed) || nearbyThreat(c,cart,seed))
                 throw new IllegalStateException("Unload stance, axe, cart stop, support, ceiling or hostile clearance changed");
             var aim=aim(c,cart,seed);
             if (aim==null) throw new IllegalStateException("No reachable clear ray to the exposed lower cart body");
-            if (!id.equals(stableRequest) || stablePosition.distanceToSqr(cart.position())>.0001) {
-                stableRequest=id;stablePosition=cart.position();stableSince=now;return;
+            if (!id.equals(stableRequest) || stablePosition==null || stablePosition.distanceToSqr(cart.position())>.0001) {
+                stableRequest=id;stableLevel=c.level;stablePosition=cart.position();stableSince=now;return;
             }
             if (now-stableSince<150) return;
             // An interrupted write or an unknown packet outcome must never cause a second hit.
             Files.writeString(claim,r.toString(),StandardOpenOption.CREATE_NEW);
             last=id;
+            resetStability();
             RotationAim.apply(c.player,RotationAim.lookAt(c.player,aim));
             protection.attackTransportCart(c,cart,seed);
             c.player.swing(InteractionHand.MAIN_HAND);
             publish(root,id,"attack_sent","Verify cart removal and the same living unmounted seed independently",now);
         } catch (Exception error) {
+            resetStability();
             if (!id.isEmpty()) {
                 last=id;
-                publish(root,id,claim!=null && Files.exists(claim)?"retained_attempt":"rejected_preflight",error.getMessage(),now);
+                String detail=error.getMessage()==null || error.getMessage().isBlank()
+                    ? error.getClass().getSimpleName() : error.getMessage();
+                publish(root,id,claim!=null && Files.exists(claim)?"retained_attempt":"rejected_preflight",detail,now);
             }
         }
     }
 
     private static void publish(Path root,String id,String phase,String detail,long now) {
         var out=new JsonObject();
-        out.addProperty("protocol",1);out.addProperty("runtime_version",EngineBuildVersion.VALUE);
+        out.addProperty("protocol",2);out.addProperty("runtime_version",EngineBuildVersion.VALUE);
         out.addProperty("id",id);out.addProperty("time",now);out.addProperty("phase",phase);
         out.addProperty("detail",detail);out.addProperty("dismount_verified",false);
         var tmp=root.resolve("shulker-cart-unload-state.json.writing");

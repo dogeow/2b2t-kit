@@ -1,8 +1,11 @@
 package dev.twob2tkit.runtime.engine;
 
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
@@ -30,6 +33,43 @@ class ShulkerCartUnloadTest {
         assertFalse(ShulkerCartUnload.clearRay(near,new Vec3(.5,.5,.5),cart,List.of(),3));
         assertFalse(ShulkerCartUnload.clearRay(near,aim,cart,List.of(new AABB(0,0,-.5,1,.5,-.3)),3));
         assertFalse(ShulkerCartUnload.clearRay(new Vec3(.5,.09,-5),aim,cart,List.of(),3));
+    }
+
+    @Test void conflictingFloorAndCeilingNeedAnImmediateSideAttachmentWithOpenShellSpace() {
+        assertTrue(ShulkerCartUnload.landingGeometry(true,true,true,true,true,true));
+        assertFalse(ShulkerCartUnload.landingGeometry(true,true,true,false,true,true));
+        assertFalse(ShulkerCartUnload.landingGeometry(true,true,true,true,false,true));
+        assertFalse(ShulkerCartUnload.landingGeometry(true,true,true,true,true,false));
+        assertFalse(ShulkerCartUnload.landingGeometry(false,true,true,true,true,true));
+        assertFalse(ShulkerCartUnload.landingGeometry(true,false,true,true,true,true));
+        assertFalse(ShulkerCartUnload.landingGeometry(true,true,false,true,true,true));
+    }
+
+    @Test void temporaryWallRequiresHorizontalDirectionString() {
+        for (var dir : List.of(Direction.WEST,Direction.EAST,Direction.NORTH,Direction.SOUTH)) {
+            var r=new JsonObject();
+            r.addProperty("temporary_wall",dir.getName());
+            assertEquals(dir,ShulkerCartUnload.horizontalWall(r));
+        }
+        assertThrows(IllegalArgumentException.class,()->ShulkerCartUnload.horizontalWall(new JsonObject()));
+        var nullWall=new JsonObject(); nullWall.add("temporary_wall",JsonNull.INSTANCE);
+        assertThrows(IllegalArgumentException.class,()->ShulkerCartUnload.horizontalWall(nullWall));
+        var numericWall=new JsonObject(); numericWall.addProperty("temporary_wall",1);
+        assertThrows(IllegalArgumentException.class,()->ShulkerCartUnload.horizontalWall(numericWall));
+        for (var bad : List.of("up","down","","invalid")) {
+            var r=new JsonObject();
+            r.addProperty("temporary_wall",bad);
+            assertThrows(IllegalArgumentException.class,()->ShulkerCartUnload.horizontalWall(r));
+        }
+    }
+
+    @Test void unloadRequestRemainsFreshAcrossItsBoundedFiveSecondTtl() {
+        assertTrue(ShulkerCartUnload.fresh(2500,1000,6000,2400));
+        assertTrue(ShulkerCartUnload.fresh(5999,1000,6000,5900));
+        assertFalse(ShulkerCartUnload.fresh(6000,1000,6000,5900));
+        assertFalse(ShulkerCartUnload.fresh(999,1000,6000,900));
+        assertFalse(ShulkerCartUnload.fresh(2500,1000,6001,2400));
+        assertFalse(ShulkerCartUnload.fresh(2500,1000,6000,1499));
     }
 
     @Test void lowHealthShulkerProtectionRequiresExplicitTransportPurposeAndExactUuid() {
